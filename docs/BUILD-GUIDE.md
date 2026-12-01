@@ -43,3 +43,11 @@ Apply backend `migrations/20261114_subscription_checkout_recovery.sql` **before*
 ### 2026-11-14 — Subscription payment follow-up
 
 Apply `migrations/20261114_subscription_duplicate_payment_review.sql` **after** `20261114_subscription_checkout_recovery.sql` and before deploying the new API routes. Run `php tests/subscription_checkout_followup_unit.php` and the disposable-database integration test documented in `docs/SUBSCRIPTION-PAYMENTS-TASK3.md`. Keep the production `includes/connection.php`, `.env` and Paystack credentials unchanged. Observe signed webhooks and finance review alerts in staging before release.
+
+### 2026-12-01 — VAPT Step 3 (API security)
+
+Deploy the controller, route guards, CLI guards and `.htaccess` together. Keep the existing production `.env`, connection file, storage and vendor dependencies. Merge PHP error settings if `.user.ini` already exists. Copy `.well-known/security.txt` to the API hostname's actual document root as well as the application folder, and merge the host-root header fragment. See `docs/DEPLOYMENT-SECURITY.md` for exact verification and rollback steps. Run `php tests/web_exposure_unit.php` and `php tests/migration_format_unit.php` before deployment. No database migration is required.
+
+### 2026-12-01 — VAPT Step 4 (request protection)
+
+Run `migrations/20261201_vapt_rate_limit_buckets.sql` in the matching environment before deploying Step 4 PHP files. Retain Step 3 security headers and route guards. Run `php tests/rate_limit_unit.php`, `php tests/migration_format_unit.php`, `php tests/web_exposure_unit.php`; run the optional isolated DB integration in `docs/VAPT-STEP4.md` before production. Proxy trust remains disabled until configured. Do not use an unrestricted proxy CIDR or treat the forwarded IP as an authentication factor. Deploy the companion app API-client adjustment to preserve active sessions on temporary throttling. No production connection file or secrets are part of the update.

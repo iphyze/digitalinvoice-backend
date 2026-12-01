@@ -2,6 +2,12 @@
 
 declare(strict_types=1);
 
+// VAPT web-root lockdown (T2): only the front controller may dispatch routes.
+if (!defined('DI_FRONT_CONTROLLER') || DI_FRONT_CONTROLLER !== true) {
+    http_response_code(404);
+    exit;
+}
+
 require_once __DIR__ . '/../../includes/connection.php';
 require_once __DIR__ . '/../../includes/security.php';
 require_once __DIR__ . '/../../utils/mailer.php';
@@ -23,7 +29,7 @@ try {
     if (mb_strlen($message) > 2000) {
         throw new Exception('Message is too long.', 422);
     }
-    $ip = clientIpAddress();
+    $ip = clientIp();
     $rate = $conn->prepare('SELECT COUNT(*) AS requests FROM demo_requests WHERE email = ? AND ip_address = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 1 DAY)');
     $rate->bind_param('ss', $email, $ip);
     $rate->execute();

@@ -1,1 +1,16 @@
-Require all denied
+# VAPT T2: keep logo files private; only the authenticated API route may read them.
+# This nested configuration must also deny requests independently of the parent.
+Options -Indexes -MultiViews
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^ - [R=404,L]
+</IfModule>
+<IfModule !mod_rewrite.c>
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</IfModule>

@@ -292,7 +292,7 @@ function mfaCreateLoginChallenge(mysqli $conn, array $user, ?array $deferredGoog
     $tokenHash = hash('sha256', $token);
     $userId = (int) $user['id'];
     $authVersion = (int) $user['auth_version'];
-    $ip = clientIpAddress();
+    $ip = clientIp();
     $agentHash = hash('sha256', userAgent());
     $expiry = date('Y-m-d H:i:s', time() + 300);
     $googleSubject = $deferredGoogleLink['subject'] ?? null;

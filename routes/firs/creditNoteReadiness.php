@@ -2,6 +2,12 @@
 
 declare(strict_types=1);
 
+// VAPT web-root lockdown (T2): only the front controller may dispatch routes.
+if (!defined('DI_FRONT_CONTROLLER') || DI_FRONT_CONTROLLER !== true) {
+    http_response_code(404);
+    exit;
+}
+
 require_once __DIR__ . '/../../includes/connection.php';
 require_once __DIR__ . '/../../includes/permissions.php';
 require_once __DIR__ . '/../../includes/firsIntegrationService.php';
@@ -15,5 +21,12 @@ try {
     jsonSuccess(['message' => 'Offline NRS credit-note validation completed. No external call was made.', 'data' => firsPrepareCreditNote($conn, $user, $id)]);
 } catch (Throwable $error) {
     $status = (int) $error->getCode();
-    jsonError($error->getMessage() ?: 'Unable to validate credit note.', $status >= 400 && $status <= 599 ? $status : 500);
+    if ($status < 400 || $status > 599) {
+        $status = 500;
+    }
+    // VAPT T2: do not expose internal errors.
+    if ($status >= 500) {
+        error_log('Credit note readiness failure: ' . get_class($error));
+    }
+    jsonError($status >= 500 ? 'Unable to validate credit note.' : ($error->getMessage() ?: 'Unable to validate credit note.'), $status);
 }

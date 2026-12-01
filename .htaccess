@@ -1,22 +1,101 @@
-RewriteEngine On
+# VAPT-08 / VAPT-12 / T2: only the front controller and security.txt are public.
+Options -Indexes -MultiViews
+ServerSignature Off
+ErrorDocument 404 default
 
-# Preserve Bearer headers for PHP under Apache/FastCGI/cPanel configurations.
-SetEnvIf Authorization "(.+)" HTTP_AUTHORIZATION=$1
-RewriteCond %{HTTP:Authorization} ^(.+)$
-RewriteRule .* - [E=HTTP_AUTHORIZATION:%1]
+# If rewrite is not available, fail closed instead of exposing the web root.
+# Normal Apache 2.4/LiteSpeed operation requires mod_rewrite compatibility.
+<IfModule !mod_rewrite.c>
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</IfModule>
+<IfModule mod_rewrite.c>
+    RewriteEngine On
 
-# Allow the front controller to handle API paths while leaving real files untouched.
-RewriteCond %{REQUEST_FILENAME} !-f
-RewriteCond %{REQUEST_FILENAME} !-d
-RewriteRule ^ index.php [QSA,L]
+    # VAPT-08 / VAPT-10: production HTTPS redirect; never redirect local/staging to production.
+    RewriteCond %{HTTP_HOST} ^api\.teecomsintegratedsolutions\.ng(?::80)?$ [NC]
+    RewriteCond %{HTTPS} !=on
+    RewriteRule ^ https://api.teecomsintegratedsolutions.ng%{REQUEST_URI} [R=308,L,NE]
 
-<IfModule mod_headers.c>
-    Header always set X-Content-Type-Options "nosniff"
-    Header always set X-Frame-Options "DENY"
-    Header always set Referrer-Policy "no-referrer"
+    # Preserve Bearer and Basic authentication under Apache/FastCGI/cPanel.
+    SetEnvIf Authorization "(.+)" HTTP_AUTHORIZATION=$1
+    RewriteCond %{HTTP:Authorization} ^(.+)$
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%1]
+
+    # Exact public files only. No PATH_INFO or alternate extensions.
+    RewriteRule ^index\.php$ - [END]
+    RewriteCond %{REQUEST_FILENAME} -f
+    RewriteRule ^\.well-known/security\.txt$ - [END]
+
+    # The API directory itself is a logical route, not a directory listing.
+    RewriteRule ^$ index.php [QSA,END]
+
+    # Reject internal directories even when they do not exist (e.g. vendor/).
+    RewriteRule ^(?:includes|routes|utils|scripts|tests|migrations|docs|schemas|vendor|storage|deploy)(?:/|$) - [R=404,L,NC]
+    # Reject dotfiles (including .env) before any PHP handler can see them.
+    RewriteRule (?:^|/)\. - [R=404,L]
+    # Reject backups, extensions and path-info on physical filenames.
+    # All registered API routes are extensionless.
+    RewriteRule (?:^|/)[^/]*\.[^/]*(?:/|$) - [R=404,L]
+
+    # Any other physical file or directory is private by default.
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d [OR]
+    RewriteCond %{REQUEST_FILENAME} -l
+    RewriteRule ^ - [R=404,L]
+
+    # Normal API paths, including unknown ones, reach the existing JSON router.
+    RewriteRule ^ index.php [QSA,END]
 </IfModule>
 
-# Backend encryption keys must never be downloadable from Apache.
-<FilesMatch "^\.env(?:\..*)?$">
-    Require all denied
-</FilesMatch>
+# PHP-FPM/CGI use .user.ini; mod_php uses these settings, including startup errors.
+<IfModule php_module>
+    php_flag display_errors Off
+    php_flag display_startup_errors Off
+    php_flag log_errors On
+</IfModule>
+<IfModule php7_module>
+    php_flag display_errors Off
+    php_flag display_startup_errors Off
+    php_flag log_errors On
+</IfModule>
+
+<IfModule mod_mime.c>
+    AddType text/plain .txt
+</IfModule>
+
+# VAPT-08 / VAPT-12: cover Apache errors, PHP/FastCGI, static files and downloads.
+# Clear the onsuccess table first, then replace the always table value to avoid duplicates.
+<IfModule mod_headers.c>
+    Header unset Strict-Transport-Security "expr=%{HTTPS} == 'on'"
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" "expr=%{HTTPS} == 'on'"
+    Header unset Content-Security-Policy
+    Header always set Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+    Header unset X-Content-Type-Options
+    Header always set X-Content-Type-Options "nosniff"
+    Header unset X-Frame-Options
+    Header always set X-Frame-Options "DENY"
+    Header unset Referrer-Policy
+    Header always set Referrer-Policy "no-referrer"
+    Header unset Permissions-Policy
+    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    Header unset Cross-Origin-Opener-Policy
+    Header always set Cross-Origin-Opener-Policy "same-origin"
+    Header unset Cross-Origin-Resource-Policy
+    Header always set Cross-Origin-Resource-Policy "same-site"
+    Header unset X-Permitted-Cross-Domain-Policies
+    Header always set X-Permitted-Cross-Domain-Policies "none"
+    Header unset Cache-Control
+    Header always set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+    Header unset Pragma
+    Header always set Pragma "no-cache"
+    Header unset X-Powered-By
+    Header always unset X-Powered-By
+    Header unset Server
+    Header always unset Server
+</IfModule>

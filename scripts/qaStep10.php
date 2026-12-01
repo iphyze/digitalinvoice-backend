@@ -93,7 +93,8 @@ function qaStep10Run(array $options, ?string $root = null, ?callable $out = null
     if (is_file($root . '/.htaccess')) {
         $apache = file_get_contents($root . '/.htaccess') ?: '';
         $check(str_contains($apache, 'HTTP_AUTHORIZATION') && str_contains($apache, 'index.php'), 'API Apache forwards Bearer token and routes requests');
-        $check(str_contains($apache, 'Require all denied') && str_contains($apache, '.env'), 'API Apache denies environment file requests');
+        // VAPT T2: check the actual dotfile rewrite plus fail-closed authz fallback.
+        $check(str_contains($apache, 'Require all denied') && str_contains($apache, 'RewriteRule (?:^|/)\\. - [R=404,L]'), 'API Apache denies environment file requests');
     }
     $requiredMigrations = [
         '20261105_mfa.sql', '20261106_nrs_ubl_profile_fields.sql',

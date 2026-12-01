@@ -5,6 +5,8 @@ declare(strict_types=1);
 use Dotenv\Dotenv;
 use Firebase\JWT\JWT;
 
+require_once __DIR__ . '/requestProtection.php';
+
 /**
  * First valid email address among the given config keys, or null.
  * Used for every default contact/sender address so mail never goes to a domain
@@ -83,7 +85,31 @@ function appName(): string
 
 function isLocalEnvironment(): bool
 {
-    return in_array(strtolower(config('APP_ENV', 'production') ?? 'production'), ['local', 'development', 'dev'], true);
+    return in_array(strtolower(trim(config('APP_ENV', 'production') ?? 'production')), ['local', 'development', 'dev'], true);
+}
+
+/** VAPT-10: local/debug mode is for direct loopback HTTP only (never a public proxy). */
+function localEnvironmentRequestAllowed(array $server): bool
+{
+    $loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
+    if (!in_array(strtolower((string) ($server['REMOTE_ADDR'] ?? '')), $loopback, true)) {
+        return false;
+    }
+    // Require a local listener when the SAPI supplies its address. Host alone is spoofable.
+    if (isset($server['SERVER_ADDR']) && !in_array(strtolower((string) $server['SERVER_ADDR']), $loopback, true)) {
+        return false;
+    }
+    $host = (string) ($server['HTTP_HOST'] ?? '');
+    if (!preg_match('/^(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?$/iD', $host)) {
+        return false;
+    }
+    // Do not let a proxy's local socket enable development responses.
+    foreach (['HTTP_FORWARDED', 'HTTP_X_FORWARDED_FOR', 'HTTP_X_FORWARDED_HOST', 'HTTP_X_FORWARDED_PROTO', 'HTTP_X_REAL_IP', 'HTTP_CF_CONNECTING_IP', 'HTTP_CF_RAY', 'HTTP_VIA'] as $key) {
+        if (isset($server[$key])) {
+            return false;
+        }
+    }
+    return true;
 }
 
 function apiBasePath(): string
@@ -222,7 +248,7 @@ function randomUrlSafeToken(int $bytes = 32): string
 
 function readJsonBody(): array
 {
-    $raw = file_get_contents('php://input');
+    $raw = rawRequestBody();
     $data = json_decode($raw ?: '', true);
     if (!is_array($data)) {
         throw new Exception('Invalid request format. Expected JSON.', 400);
@@ -316,11 +342,8 @@ function secureRequestTransport(): bool
 
 function applyApiSecurityHeaders(): void
 {
-    if (secureRequestTransport()) {
-        header('Strict-Transport-Security: max-age=15552000; includeSubDomains');
-    } elseif (configBool('REQUIRE_HTTPS', !isLocalEnvironment())) {
-        jsonError('Secure HTTPS transport is required.', 403);
-    }
+    // VAPT-08 / VAPT-12: set baseline headers before every early rejection.
+    header_remove('X-Powered-By');
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
     header('Pragma: no-cache');
@@ -328,6 +351,26 @@ function applyApiSecurityHeaders(): void
     header('X-Frame-Options: DENY');
     header('Referrer-Policy: no-referrer');
     header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
+    header("Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+    header('Cross-Origin-Opener-Policy: same-origin');
+    header('Cross-Origin-Resource-Policy: same-site');
+    header('X-Permitted-Cross-Domain-Policies: none');
+
+    if (secureRequestTransport()) {
+        header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    }
+
+    // VAPT-10: guard every HTTP method, including OPTIONS, before CORS/DB/dispatch.
+    if (strtolower(trim(config('APP_ENV', 'production') ?? 'production')) !== 'production') {
+        header('X-Robots-Tag: noindex, nofollow');
+    }
+    if (isLocalEnvironment() && !localEnvironmentRequestAllowed($_SERVER)) {
+        error_log('VAPT-10: rejected non-loopback development API request.');
+        jsonError('Service temporarily unavailable.', 503);
+    }
+    if (!secureRequestTransport() && configBool('REQUIRE_HTTPS', !isLocalEnvironment())) {
+        jsonError('Secure HTTPS transport is required.', 403);
+    }
 
     $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
     if ($origin !== '') {
@@ -343,6 +386,7 @@ function applyApiSecurityHeaders(): void
     header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
     header('Access-Control-Allow-Headers: Content-Type, Authorization, X-CSRF-Token, X-Requested-With');
     header('Access-Control-Max-Age: 600');
+    header('Access-Control-Expose-Headers: Retry-After'); // VAPT-05: allow the app to read throttling advice.
 
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
         http_response_code(204);
@@ -352,7 +396,7 @@ function applyApiSecurityHeaders(): void
 
 function clientIpAddress(): string
 {
-    return substr((string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'), 0, 45);
+    return clientIp(); // Compatibility alias: one trusted-IP implementation.
 }
 
 function userAgent(): string
@@ -427,7 +471,7 @@ function createRefreshSession(
     $sessionStartedDate = date('Y-m-d H:i:s', $sessionStartedAt);
     $activityDate = date('Y-m-d H:i:s', $now);
     $absoluteExpiresDate = date('Y-m-d H:i:s', $absoluteExpiresAt);
-    $ip = clientIpAddress();
+    $ip = clientIp();
     $agent = userAgent();
 
     $stmt = $conn->prepare(
@@ -667,7 +711,7 @@ function issueAuthenticatedSession(mysqli $conn, array $user, ?array $continuing
 
 function auditLog(mysqli $conn, ?int $userId, string $action, string $description, ?int $organizationId = null, ?string $metadata = null): void
 {
-    $ip = clientIpAddress();
+    $ip = clientIp();
     $stmt = $conn->prepare('INSERT INTO activity_log (organization_id, user_id, action, description, ip_address, metadata) VALUES (?, ?, ?, ?, ?, ?)');
     $stmt->bind_param('iissss', $organizationId, $userId, $action, $description, $ip, $metadata);
     $stmt->execute();

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/security.php';
+require_once __DIR__ . '/rateLimiter.php';
 
 /** Machine-to-machine read scopes; never expose NRS production writes. */
 function erpAllowedScopes(): array
@@ -109,6 +110,8 @@ function erpAuthoriseScope(mysqli $conn, string $scope): array
         header('WWW-Authenticate: Bearer realm="DigitalInvoice ERP API", error="invalid_token"');
         throw new Exception('ERP access token is invalid or expired.', 401);
     }
+    // VAPT-05: only a verified ERP token can consume a client bucket.
+    enforceErpClientRateLimit($conn, (int) $client['client_id']);
     $granted = explode(' ', trim((string) $client['granted_scopes']));
     $allowed = explode(' ', trim((string) $client['allowed_scopes']));
     if (!in_array($scope, $granted, true) || !in_array($scope, $allowed, true)) {

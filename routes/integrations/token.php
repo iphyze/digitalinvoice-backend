@@ -2,6 +2,12 @@
 
 declare(strict_types=1);
 
+// VAPT web-root lockdown (T2): only the front controller may dispatch routes.
+if (!defined('DI_FRONT_CONTROLLER') || DI_FRONT_CONTROLLER !== true) {
+    http_response_code(404);
+    exit;
+}
+
 require_once __DIR__ . '/../../includes/connection.php';
 require_once __DIR__ . '/../../includes/erpOAuthService.php';
 
@@ -34,6 +40,8 @@ if ($decoded === false || !str_contains($decoded, ':')) {
 try {
     $client = erpAuthenticateClientSecret($conn, $identifier, $secret);
     if ($client === null) erpOAuthError('invalid_client', 401, 'Invalid client credentials.');
+    // VAPT-05: shared authenticated ERP client quota, including token issuance.
+    enforceErpClientRateLimit($conn, (int) $client['id'], true);
     $allowed = erpParseScopes((string) $client['allowed_scopes']);
     $requested = isset($_POST['scope']) && trim((string) $_POST['scope']) !== ''
         ? erpParseScopes((string) $_POST['scope']) : $allowed;
@@ -42,13 +50,17 @@ try {
     }
     $scope = implode(' ', $requested);
     $clientId = (int) $client['id'];
+    enforceRateLimit($conn, 'erp-token-issuance', (string) $clientId, 60, true);
     // Rate-limit issuance per client; does not rely on session cookies or CSRF.
     $count = $conn->prepare('SELECT COUNT(*) AS total FROM erp_oauth_tokens WHERE client_id=? AND created_at >= NOW() - INTERVAL 1 MINUTE');
     $count->bind_param('i', $clientId);
     $count->execute();
     $recent = (int) ($count->get_result()->fetch_assoc()['total'] ?? 0);
     $count->close();
-    if ($recent >= 60) erpOAuthError('temporarily_unavailable', 429, 'Too many token requests.');
+    if ($recent >= 60) {
+        header('Retry-After: 60');
+        jsonResponse(rateLimitErrorPayload(60, true), 429);
+    }
     $token = 'di_access_' . randomUrlSafeToken(48);
     $digest = hash('sha256', $token);
     $ttl = erpTokenTtl();

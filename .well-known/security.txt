@@ -1,0 +1,6 @@
+Contact: mailto:security@teecomsintegratedsolutions.ng
+Contact: https://teecomsintegratedsolutions.ng/security/disclosure/
+Expires: 2027-12-01T00:00:00Z
+Preferred-Languages: en
+Canonical: https://api.teecomsintegratedsolutions.ng/.well-known/security.txt
+Policy: https://teecomsintegratedsolutions.ng/security/disclosure/

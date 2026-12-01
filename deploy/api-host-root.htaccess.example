@@ -1,0 +1,46 @@
+# VAPT-08 / VAPT-12 / VAPT-15: dedicated API hostname document root only.
+# MERGE into the existing root .htaccess; preserve cPanel PHP handlers and other rules.
+# This is NOT the API application .htaccess. No front-controller rewrite here.
+# VAPT-08: production-only HTTPS redirect at hostname root.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    # VAPT-08 / VAPT-10: production HTTPS redirect; never redirect local/staging to production.
+    RewriteCond %{HTTP_HOST} ^api\.teecomsintegratedsolutions\.ng(?::80)?$ [NC]
+    RewriteCond %{HTTPS} !=on
+    RewriteRule ^ https://api.teecomsintegratedsolutions.ng%{REQUEST_URI} [R=308,L,NE]
+</IfModule>
+# Ensure existing root rewrites allow /.well-known/security.txt to be served directly.
+<IfModule mod_mime.c>
+    <Files "security.txt">
+        ForceType text/plain
+    </Files>
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header unset Strict-Transport-Security "expr=%{HTTPS} == 'on'"
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" "expr=%{HTTPS} == 'on'"
+    Header unset Content-Security-Policy
+    Header always set Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+    Header unset X-Content-Type-Options
+    Header always set X-Content-Type-Options "nosniff"
+    Header unset X-Frame-Options
+    Header always set X-Frame-Options "DENY"
+    Header unset Referrer-Policy
+    Header always set Referrer-Policy "no-referrer"
+    Header unset Permissions-Policy
+    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    Header unset Cross-Origin-Opener-Policy
+    Header always set Cross-Origin-Opener-Policy "same-origin"
+    Header unset Cross-Origin-Resource-Policy
+    Header always set Cross-Origin-Resource-Policy "same-site"
+    Header unset X-Permitted-Cross-Domain-Policies
+    Header always set X-Permitted-Cross-Domain-Policies "none"
+    Header unset Cache-Control
+    Header always set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+    Header unset Pragma
+    Header always set Pragma "no-cache"
+    Header unset X-Powered-By
+    Header always unset X-Powered-By
+    Header unset Server
+    Header always unset Server
+</IfModule>

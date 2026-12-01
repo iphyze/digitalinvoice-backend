@@ -2,6 +2,15 @@
 
 declare(strict_types=1);
 
+// VAPT T2: suppress public PHP diagnostics before loading any dependencies.
+ini_set('display_errors', '0');
+ini_set('display_startup_errors', '0');
+ini_set('log_errors', '1');
+header_remove('X-Powered-By');
+
+// VAPT T2: only this entry point can enable route dispatch.
+define('DI_FRONT_CONTROLLER', true);
+
 require_once __DIR__ . '/vendor/autoload.php';
 require_once __DIR__ . '/includes/security.php';
 
@@ -247,5 +256,23 @@ $routeKey = $method . ' ' . $relativePath;
 if (!isset($routes[$routeKey])) {
     jsonError('Route not found.', 404);
 }
+
+// VAPT-05 / VAPT-06: CORS, transport and method/path validation above are
+// deliberately before body reads and the first database connection.
+if (!isMultipartLogoUpload($method, $relativePath, (string) ($_SERVER['CONTENT_TYPE'] ?? ''))) {
+    rawRequestBody();
+}
+// Verify the signed webhook before touching the database or consuming its
+// separate high-cap bucket. The route retains its original signature check.
+if ($relativePath === '/webhooks/paystack') {
+    require_once __DIR__ . '/includes/paystack.php';
+    if (!verifyPaystackSignature(rawRequestBody(), requestHeader('x-paystack-signature'))) {
+        jsonError('Invalid webhook signature.', 401);
+    }
+}
+require_once __DIR__ . '/includes/rateLimiter.php';
+require_once __DIR__ . '/includes/connection.php';
+[$scope, $limit] = apiIpRatePolicy($relativePath);
+enforceRateLimit($conn, $scope, clientIp(), $limit, $relativePath === '/oauth/token');
 
 require __DIR__ . '/' . $routes[$routeKey];

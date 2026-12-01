@@ -2,6 +2,12 @@
 
 declare(strict_types=1);
 
+// VAPT web-root lockdown (T2): only the front controller may dispatch routes.
+if (!defined('DI_FRONT_CONTROLLER') || DI_FRONT_CONTROLLER !== true) {
+    http_response_code(404);
+    exit;
+}
+
 require_once __DIR__ . '/../../includes/connection.php';
 require_once __DIR__ . '/../../includes/onboarding.php';
 
@@ -49,6 +55,9 @@ try {
         clearAuthCookies();
         throw new Exception('Your account is unavailable.', 401);
     }
+
+    // VAPT-05: verified refresh requests also count toward the user quota.
+    enforceAuthenticatedUserRateLimit($conn, (int) $user['id']);
 
     $conn->begin_transaction();
     try {

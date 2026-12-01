@@ -3,7 +3,11 @@
 declare(strict_types=1);
 
 /** CLI-only offline queue preview; no NRS API keys or outgoing network calls. */
-if (PHP_SAPI !== 'cli') { http_response_code(403); exit; }
+// VAPT web-root lockdown (T2): this file is CLI-only.
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
 if (!in_array('--dry-run', $argv, true)) {
     fwrite(STDERR, "Usage: php scripts/nrsQueueWorker.php --dry-run [--limit=100]\n");
     exit(2);

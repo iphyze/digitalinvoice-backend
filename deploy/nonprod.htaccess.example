@@ -1,0 +1,41 @@
+# VAPT-10 — PRIVATE NON-PRODUCTION ONLY (Apache 2.4/LiteSpeed compatible).
+# MERGE into the existing staging document-root .htaccess, never replace it.
+# Before enabling, set a valid HTTPS certificate and replace production redirect
+# destinations/host checks with the exact staging hostname. Do not reflect Host.
+# Use a real outside-web-root absolute path; an unedited path fails closed.
+# Never copy this authentication block to the three public production hosts.
+# Apache may process directory authentication before its redirect. Never issue
+# a Basic challenge over plain HTTP. Require origin TLS; configure a vhost/edge redirect.
+SSLRequireSSL
+AuthType Basic
+AuthName "Private Teecoms test environment"
+AuthBasicProvider file
+AuthUserFile "/home/CPANEL_USER/.private/teecoms-test.htpasswd"
+Require valid-user
+
+# Fail closed if mod_headers is absent; do not wrap access control in IfModule.
+Header always set X-Robots-Tag "noindex, nofollow"
+Header onsuccess unset X-Robots-Tag
+# Retain these exact security headers from the existing deployment (merge once).
+Header onsuccess unset Strict-Transport-Security "expr=%{HTTPS} == 'on'"
+Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" "expr=%{HTTPS} == 'on'"
+Header onsuccess unset X-Content-Type-Options
+Header always set X-Content-Type-Options "nosniff"
+Header onsuccess unset X-Frame-Options
+Header always set X-Frame-Options "DENY"
+Header onsuccess unset Referrer-Policy
+Header always set Referrer-Policy "no-referrer"
+Header onsuccess unset Permissions-Policy
+Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+Header onsuccess unset Cross-Origin-Opener-Policy
+Header always set Cross-Origin-Opener-Policy "same-origin"
+Header onsuccess unset Cross-Origin-Resource-Policy
+Header always set Cross-Origin-Resource-Policy "same-site"
+Header onsuccess unset X-Permitted-Cross-Domain-Policies
+Header always set X-Permitted-Cross-Domain-Policies "none"
+Header onsuccess unset X-Powered-By
+Header always unset X-Powered-By
+Header onsuccess unset Server
+Header always unset Server
+# Keep the existing strict API Content-Security-Policy, no-store, CORS, and router.
+# Basic Auth conflicts with ERP Authorization and cross-origin preflight. See docs/ENVIRONMENTS.md; do not exempt routes.

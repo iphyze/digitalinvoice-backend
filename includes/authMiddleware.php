@@ -7,6 +7,7 @@ use Firebase\JWT\Key;
 
 require_once __DIR__ . '/security.php';
 require_once __DIR__ . '/mfaPolicy.php';
+require_once __DIR__ . '/rateLimiter.php';
 
 function unauthorized(string $message = 'Your session is invalid or has expired.', bool $clearFullSession = false): never
 {
@@ -80,6 +81,9 @@ function authenticateUser(): array
         if ((int) ($decoded['ver'] ?? 0) !== (int) $user['auth_version']) {
             unauthorized('Your session has changed. Please sign in again.', true);
         }
+
+        // VAPT-05: charge the verified user, never an unverified cookie or header.
+        enforceAuthenticatedUserRateLimit($conn, $userId);
 
         $policy = mfaPolicyState($conn, $user);
         if ($policy['enrolment_required']) {

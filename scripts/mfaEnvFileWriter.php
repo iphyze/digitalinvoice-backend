@@ -2,6 +2,12 @@
 
 declare(strict_types=1);
 
+// VAPT web-root lockdown (T2): this file is CLI-only.
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
 /**
  * Write a backend .env without renaming it while it is open and locked.
  *

@@ -2,6 +2,12 @@
 
 declare(strict_types=1);
 
+// VAPT web-root lockdown (T2): only the front controller may dispatch routes.
+if (!defined('DI_FRONT_CONTROLLER') || DI_FRONT_CONTROLLER !== true) {
+    http_response_code(404);
+    exit;
+}
+
 require_once __DIR__ . '/../../includes/connection.php';
 require_once __DIR__ . '/../../includes/onboarding.php';
 require_once __DIR__ . '/../../includes/mfaService.php';
@@ -27,7 +33,7 @@ try {
         if (!$challenge || $challenge['completed_at'] !== null || strtotime((string) $challenge['expires_at']) <= time()
             || (int) $challenge['attempts'] >= 5
             || !hash_equals((string) $challenge['user_agent_hash'], hash('sha256', userAgent()))
-            || !hash_equals((string) $challenge['ip_address'], clientIpAddress())) {
+            || !hash_equals((string) $challenge['ip_address'], clientIp())) {
             throw new Exception('Verification expired. Please sign in again.', 401);
         }
         $user = fetchUserWithOrganization($conn, (int) $challenge['user_id']);

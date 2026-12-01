@@ -2,6 +2,12 @@
 
 declare(strict_types=1);
 
+// VAPT web-root lockdown (T2): only the front controller may dispatch routes.
+if (!defined('DI_FRONT_CONTROLLER') || DI_FRONT_CONTROLLER !== true) {
+    http_response_code(404);
+    exit;
+}
+
 require_once __DIR__ . '/../../includes/connection.php';
 require_once __DIR__ . '/../../includes/onboarding.php';
 require_once __DIR__ . '/../../includes/mfaService.php';
@@ -15,7 +21,7 @@ try {
     }
 
     $identifierHash = hash('sha256', $email);
-    $ip = clientIpAddress();
+    $ip = clientIp();
     $windowMinutes = max(1, (int) (config('LOGIN_RATE_WINDOW_MINUTES', '15') ?? '15'));
     $maxAttempts = max(1, (int) (config('LOGIN_MAX_ATTEMPTS', '5') ?? '5'));
     $cutoff = date('Y-m-d H:i:s', time() - ($windowMinutes * 60));
