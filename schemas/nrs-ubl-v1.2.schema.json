@@ -1,0 +1,1455 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DigitalInvoice invoice schema v1.2 — NRS MBS v1.1",
+  "type": "object",
+  "description": "Based on NRS v1.1 invoice and line field cards. Required buyer for B2B/B2G/G2B, original billing reference for credit/debit notes, and nested checks are DigitalInvoice conditional controls. The NRS reference lists and provider validation are authoritative.",
+  "properties": {
+    "business_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "NRS-issued business UUID",
+      "format": "uuid"
+    },
+    "irn": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Invoice number–Service ID–YYYYMMDD",
+      "pattern": "^[A-Za-z0-9]+-[A-Za-z0-9]{8}-[0-9]{8}$",
+      "maxLength": 80
+    },
+    "issue_date": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Issue date",
+      "format": "date"
+    },
+    "due_date": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Due date",
+      "format": "date"
+    },
+    "issue_time": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Issue time",
+      "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$"
+    },
+    "tax_point_date": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Tax point date",
+      "format": "date"
+    },
+    "actual_delivery_date": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Actual delivery date",
+      "format": "date"
+    },
+    "payment_terms_note": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Payment terms"
+    },
+    "invoice_type_code": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Invoice type code",
+      "x-nrs-resource": "/api/v1/invoice/resources/invoice-types",
+      "pattern": "^\\d{3}$"
+    },
+    "invoice_kind": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Transaction kind",
+      "enum": [
+        "B2B",
+        "B2C",
+        "B2G",
+        "G2B"
+      ]
+    },
+    "payment_status": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Payment state",
+      "enum": [
+        "PENDING",
+        "PAID",
+        "PARTIAL",
+        "REJECTED"
+      ]
+    },
+    "note": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Invoice note"
+    },
+    "document_currency_code": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Document currency",
+      "x-nrs-resource": "/api/v1/invoice/resources/currencies",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "tax_currency_code": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Tax currency",
+      "x-nrs-resource": "/api/v1/invoice/resources/currencies",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "buyer_reference": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Buyer reference"
+    },
+    "order_reference": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Order reference"
+    },
+    "accounting_supplier_party": {
+      "type": "object",
+      "description": "Accounting party",
+      "properties": {
+        "party_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Registered or individual name"
+        },
+        "tin": {
+          "type": "string",
+          "minLength": 1,
+          "description": "NRS-recognised Tax ID in tin wire field",
+          "pattern": "^[A-Za-z0-9-]{4,50}$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Party email",
+          "format": "email"
+        },
+        "telephone": {
+          "type": "string",
+          "minLength": 1,
+          "description": "International phone number",
+          "pattern": "^\\+[1-9][0-9]{6,14}$"
+        },
+        "business_description": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Business description"
+        },
+        "postal_address": {
+          "type": "object",
+          "description": "Structured party address",
+          "properties": {
+            "street_name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Street address"
+            },
+            "city_name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "City"
+            },
+            "postal_zone": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Postal zone"
+            },
+            "country": {
+              "type": "string",
+              "minLength": 1,
+              "description": "ISO alpha-2 country",
+              "x-nrs-resource": "/api/v1/invoice/resources/countries",
+              "pattern": "^[A-Z]{2}$"
+            },
+            "state": {
+              "type": "string",
+              "minLength": 1,
+              "description": "State code",
+              "x-nrs-resource": "/api/v1/invoice/resources/states",
+              "pattern": "^NG-[A-Z]{2}$"
+            },
+            "lga": {
+              "type": "string",
+              "minLength": 1,
+              "description": "LGA code belonging to state",
+              "x-nrs-resource": "/api/v1/invoice/resources/lgas",
+              "pattern": "^NG-[A-Z]{2}-[A-Z0-9]+$"
+            }
+          },
+          "required": [
+            "street_name",
+            "city_name",
+            "postal_zone",
+            "country",
+            "state",
+            "lga"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "party_name",
+        "tin",
+        "email",
+        "postal_address"
+      ],
+      "additionalProperties": false
+    },
+    "accounting_customer_party": {
+      "type": "object",
+      "description": "Accounting party",
+      "properties": {
+        "party_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Registered or individual name"
+        },
+        "tin": {
+          "type": "string",
+          "minLength": 1,
+          "description": "NRS-recognised Tax ID in tin wire field",
+          "pattern": "^[A-Za-z0-9-]{4,50}$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Party email",
+          "format": "email"
+        },
+        "telephone": {
+          "type": "string",
+          "minLength": 1,
+          "description": "International phone number",
+          "pattern": "^\\+[1-9][0-9]{6,14}$"
+        },
+        "business_description": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Business description"
+        },
+        "postal_address": {
+          "type": "object",
+          "description": "Structured party address",
+          "properties": {
+            "street_name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Street address"
+            },
+            "city_name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "City"
+            },
+            "postal_zone": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Postal zone"
+            },
+            "country": {
+              "type": "string",
+              "minLength": 1,
+              "description": "ISO alpha-2 country",
+              "x-nrs-resource": "/api/v1/invoice/resources/countries",
+              "pattern": "^[A-Z]{2}$"
+            },
+            "state": {
+              "type": "string",
+              "minLength": 1,
+              "description": "State code",
+              "x-nrs-resource": "/api/v1/invoice/resources/states",
+              "pattern": "^NG-[A-Z]{2}$"
+            },
+            "lga": {
+              "type": "string",
+              "minLength": 1,
+              "description": "LGA code belonging to state",
+              "x-nrs-resource": "/api/v1/invoice/resources/lgas",
+              "pattern": "^NG-[A-Z]{2}-[A-Z0-9]+$"
+            }
+          },
+          "required": [
+            "street_name",
+            "city_name",
+            "postal_zone",
+            "country",
+            "state",
+            "lga"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "party_name",
+        "tin",
+        "email",
+        "postal_address"
+      ],
+      "additionalProperties": false
+    },
+    "payment_means": {
+      "type": "array",
+      "description": "Payment instructions",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "description": "Payment means",
+        "properties": {
+          "payment_means_code": {
+            "type": "string",
+            "minLength": 1,
+            "description": "NRS payment means",
+            "x-nrs-resource": "/api/v1/invoice/resources/payment_means"
+          },
+          "payment_due_date": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Payment due date",
+            "format": "date"
+          }
+        },
+        "required": [
+          "payment_means_code"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "allowance_charge": {
+      "type": "array",
+      "description": "Invoice allowances or charges",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "description": "Allowance or charge",
+        "properties": {
+          "charge_indicator": {
+            "type": "boolean",
+            "description": "False = allowance; true = charge"
+          },
+          "amount": {
+            "type": "number",
+            "description": "Allowance or charge amount",
+            "minimum": 0,
+            "multipleOf": 0.01
+          }
+        },
+        "required": [
+          "charge_indicator",
+          "amount"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "tax_total": {
+      "type": "array",
+      "description": "Tax total",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "description": "Tax summary",
+        "properties": {
+          "tax_amount": {
+            "type": "number",
+            "description": "Total tax",
+            "minimum": 0,
+            "multipleOf": 0.01
+          },
+          "tax_subtotal": {
+            "type": "array",
+            "description": "Tax breakdown by category and rate",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "description": "Tax subtotal",
+              "properties": {
+                "taxable_amount": {
+                  "type": "number",
+                  "description": "Taxable amount",
+                  "minimum": 0,
+                  "multipleOf": 0.01
+                },
+                "tax_amount": {
+                  "type": "number",
+                  "description": "Tax amount",
+                  "minimum": 0,
+                  "multipleOf": 0.01
+                },
+                "tax_category": {
+                  "type": "object",
+                  "description": "Tax category",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "NRS tax category",
+                      "x-nrs-resource": "/api/v1/invoice/resources/tax-categories"
+                    },
+                    "percent": {
+                      "type": "number",
+                      "description": "Tax rate percentage",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "percent"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "taxable_amount",
+                "tax_amount",
+                "tax_category"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "tax_amount",
+          "tax_subtotal"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "legal_monetary_total": {
+      "type": "object",
+      "description": "Monetary totals",
+      "properties": {
+        "line_extension_amount": {
+          "type": "number",
+          "description": "Sum of line extensions",
+          "minimum": 0,
+          "multipleOf": 0.01
+        },
+        "tax_exclusive_amount": {
+          "type": "number",
+          "description": "Net after invoice allowances",
+          "minimum": 0,
+          "multipleOf": 0.01
+        },
+        "tax_inclusive_amount": {
+          "type": "number",
+          "description": "Net plus tax",
+          "minimum": 0,
+          "multipleOf": 0.01
+        },
+        "payable_amount": {
+          "type": "number",
+          "description": "Document payable total",
+          "minimum": 0,
+          "multipleOf": 0.01
+        }
+      },
+      "required": [
+        "line_extension_amount",
+        "tax_exclusive_amount",
+        "tax_inclusive_amount",
+        "payable_amount"
+      ],
+      "additionalProperties": false
+    },
+    "invoice_line": {
+      "type": "array",
+      "description": "Invoice lines",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "description": "Invoice line",
+        "properties": {
+          "hsn_code": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Goods HS code",
+            "x-nrs-resource": "/api/v1/invoice/resources/hs-codes",
+            "pattern": "^\\d{4}\\.\\d{2}$"
+          },
+          "product_category": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Goods resource label",
+            "x-nrs-resource": "/api/v1/invoice/resources/hs-codes"
+          },
+          "isic_code": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Service classification code",
+            "x-nrs-resource": "/api/v1/invoice/resources/services-codes",
+            "pattern": "^\\d{4}$"
+          },
+          "service_category": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Service resource label",
+            "x-nrs-resource": "/api/v1/invoice/resources/services-codes"
+          },
+          "invoiced_quantity": {
+            "type": "number",
+            "description": "Invoiced quantity",
+            "exclusiveMinimum": 0
+          },
+          "line_extension_amount": {
+            "type": "number",
+            "description": "Gross less line discount",
+            "minimum": 0,
+            "multipleOf": 0.01
+          },
+          "discount_amount": {
+            "type": "number",
+            "description": "Line discount",
+            "minimum": 0,
+            "multipleOf": 0.01
+          },
+          "discount_rate": {
+            "type": "number",
+            "description": "Line discount percent",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "fee_rate": {
+            "type": "number",
+            "description": "Fee percent",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "fee_amount": {
+            "type": "number",
+            "description": "Line fee",
+            "minimum": 0,
+            "multipleOf": 0.01
+          },
+          "item": {
+            "type": "object",
+            "description": "Item identity",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Item name"
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Item description"
+              },
+              "sellers_item_identification": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Seller item code"
+              }
+            },
+            "required": [
+              "name",
+              "description"
+            ],
+            "additionalProperties": false
+          },
+          "price": {
+            "type": "object",
+            "description": "Unit price",
+            "properties": {
+              "price_amount": {
+                "type": "number",
+                "description": "Unit price amount",
+                "minimum": 0,
+                "multipleOf": 0.01
+              },
+              "base_quantity": {
+                "type": "number",
+                "description": "Price base quantity",
+                "exclusiveMinimum": 0
+              },
+              "price_unit": {
+                "type": "string",
+                "minLength": 1,
+                "description": "NRS unit code",
+                "x-nrs-resource": "/api/v1/invoice/resources/invoice-quantity-codes"
+              }
+            },
+            "required": [
+              "price_amount",
+              "base_quantity",
+              "price_unit"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "invoiced_quantity",
+          "line_extension_amount",
+          "item",
+          "price"
+        ],
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "hsn_code",
+              "product_category"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "isic_code"
+                  ]
+                },
+                {
+                  "required": [
+                    "service_category"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "isic_code",
+              "service_category"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "hsn_code"
+                  ]
+                },
+                {
+                  "required": [
+                    "product_category"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "billing_reference": {
+      "type": "array",
+      "description": "Original invoice references",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "description": "Original invoice reference",
+        "properties": {
+          "irn": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Invoice number–Service ID–YYYYMMDD",
+            "pattern": "^[A-Za-z0-9]+-[A-Za-z0-9]{8}-[0-9]{8}$"
+          },
+          "issue_date": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Original invoice issue date",
+            "format": "date"
+          }
+        },
+        "required": [
+          "irn",
+          "issue_date"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "accounting_cost": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Accounting cost centre or category (optional; official example is a string)."
+    },
+    "invoice_delivery_period": {
+      "type": "object",
+      "description": "Delivery period",
+      "properties": {
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "start date"
+        },
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "end date"
+        }
+      },
+      "required": [
+        "start_date",
+        "end_date"
+      ],
+      "additionalProperties": false
+    },
+    "dispatch_document_reference": {
+      "type": "object",
+      "description": "Dispatch document reference",
+      "properties": {
+        "irn": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Invoice number–Service ID–YYYYMMDD",
+          "pattern": "^[A-Za-z0-9]+-[A-Za-z0-9]{8}-[0-9]{8}$"
+        },
+        "issue_date": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Original invoice issue date",
+          "format": "date"
+        }
+      },
+      "required": [
+        "irn",
+        "issue_date"
+      ],
+      "additionalProperties": false
+    },
+    "receipt_document_reference": {
+      "type": "object",
+      "description": "Receipt document reference",
+      "properties": {
+        "irn": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Invoice number–Service ID–YYYYMMDD",
+          "pattern": "^[A-Za-z0-9]+-[A-Za-z0-9]{8}-[0-9]{8}$"
+        },
+        "issue_date": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Original invoice issue date",
+          "format": "date"
+        }
+      },
+      "required": [
+        "irn",
+        "issue_date"
+      ],
+      "additionalProperties": false
+    },
+    "originator_document_reference": {
+      "type": "object",
+      "description": "Originator document reference",
+      "properties": {
+        "irn": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Invoice number–Service ID–YYYYMMDD",
+          "pattern": "^[A-Za-z0-9]+-[A-Za-z0-9]{8}-[0-9]{8}$"
+        },
+        "issue_date": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Original invoice issue date",
+          "format": "date"
+        }
+      },
+      "required": [
+        "irn",
+        "issue_date"
+      ],
+      "additionalProperties": false
+    },
+    "contract_document_reference": {
+      "type": "object",
+      "description": "Contract document reference",
+      "properties": {
+        "irn": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Invoice number–Service ID–YYYYMMDD",
+          "pattern": "^[A-Za-z0-9]+-[A-Za-z0-9]{8}-[0-9]{8}$"
+        },
+        "issue_date": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Original invoice issue date",
+          "format": "date"
+        }
+      },
+      "required": [
+        "irn",
+        "issue_date"
+      ],
+      "additionalProperties": false
+    },
+    "additional_document_reference": {
+      "type": "array",
+      "description": "Additional document references",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "description": "Original invoice reference",
+        "properties": {
+          "irn": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Invoice number–Service ID–YYYYMMDD",
+            "pattern": "^[A-Za-z0-9]+-[A-Za-z0-9]{8}-[0-9]{8}$"
+          },
+          "issue_date": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Original invoice issue date",
+            "format": "date"
+          }
+        },
+        "required": [
+          "irn",
+          "issue_date"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "payee_party": {
+      "type": "object",
+      "description": "Payee party",
+      "properties": {
+        "party_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Registered or individual name"
+        },
+        "tin": {
+          "type": "string",
+          "minLength": 1,
+          "description": "NRS-recognised Tax ID in tin wire field",
+          "pattern": "^[A-Za-z0-9-]{4,50}$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Party email",
+          "format": "email"
+        },
+        "telephone": {
+          "type": "string",
+          "minLength": 1,
+          "description": "International phone number",
+          "pattern": "^\\+[1-9][0-9]{6,14}$"
+        },
+        "business_description": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Business description"
+        },
+        "postal_address": {
+          "type": "object",
+          "description": "Structured party address",
+          "properties": {
+            "street_name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Street address"
+            },
+            "city_name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "City"
+            },
+            "postal_zone": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Postal zone"
+            },
+            "country": {
+              "type": "string",
+              "minLength": 1,
+              "description": "ISO alpha-2 country",
+              "x-nrs-resource": "/api/v1/invoice/resources/countries",
+              "pattern": "^[A-Z]{2}$"
+            },
+            "state": {
+              "type": "string",
+              "minLength": 1,
+              "description": "State code",
+              "x-nrs-resource": "/api/v1/invoice/resources/states",
+              "pattern": "^NG-[A-Z]{2}$"
+            },
+            "lga": {
+              "type": "string",
+              "minLength": 1,
+              "description": "LGA code belonging to state",
+              "x-nrs-resource": "/api/v1/invoice/resources/lgas",
+              "pattern": "^NG-[A-Z]{2}-[A-Z0-9]+$"
+            }
+          },
+          "required": [
+            "street_name",
+            "city_name",
+            "postal_zone",
+            "country",
+            "state",
+            "lga"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "party_name",
+        "tin",
+        "email",
+        "postal_address"
+      ],
+      "additionalProperties": false
+    },
+    "bill_party": {
+      "type": "object",
+      "description": "Bill party",
+      "properties": {
+        "party_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Registered or individual name"
+        },
+        "tin": {
+          "type": "string",
+          "minLength": 1,
+          "description": "NRS-recognised Tax ID in tin wire field",
+          "pattern": "^[A-Za-z0-9-]{4,50}$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Party email",
+          "format": "email"
+        },
+        "telephone": {
+          "type": "string",
+          "minLength": 1,
+          "description": "International phone number",
+          "pattern": "^\\+[1-9][0-9]{6,14}$"
+        },
+        "business_description": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Business description"
+        },
+        "postal_address": {
+          "type": "object",
+          "description": "Structured party address",
+          "properties": {
+            "street_name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Street address"
+            },
+            "city_name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "City"
+            },
+            "postal_zone": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Postal zone"
+            },
+            "country": {
+              "type": "string",
+              "minLength": 1,
+              "description": "ISO alpha-2 country",
+              "x-nrs-resource": "/api/v1/invoice/resources/countries",
+              "pattern": "^[A-Z]{2}$"
+            },
+            "state": {
+              "type": "string",
+              "minLength": 1,
+              "description": "State code",
+              "x-nrs-resource": "/api/v1/invoice/resources/states",
+              "pattern": "^NG-[A-Z]{2}$"
+            },
+            "lga": {
+              "type": "string",
+              "minLength": 1,
+              "description": "LGA code belonging to state",
+              "x-nrs-resource": "/api/v1/invoice/resources/lgas",
+              "pattern": "^NG-[A-Z]{2}-[A-Z0-9]+$"
+            }
+          },
+          "required": [
+            "street_name",
+            "city_name",
+            "postal_zone",
+            "country",
+            "state",
+            "lga"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "party_name",
+        "tin",
+        "email",
+        "postal_address"
+      ],
+      "additionalProperties": false
+    },
+    "ship_party": {
+      "type": "object",
+      "description": "Ship party",
+      "properties": {
+        "party_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Registered or individual name"
+        },
+        "tin": {
+          "type": "string",
+          "minLength": 1,
+          "description": "NRS-recognised Tax ID in tin wire field",
+          "pattern": "^[A-Za-z0-9-]{4,50}$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Party email",
+          "format": "email"
+        },
+        "telephone": {
+          "type": "string",
+          "minLength": 1,
+          "description": "International phone number",
+          "pattern": "^\\+[1-9][0-9]{6,14}$"
+        },
+        "business_description": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Business description"
+        },
+        "postal_address": {
+          "type": "object",
+          "description": "Structured party address",
+          "properties": {
+            "street_name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Street address"
+            },
+            "city_name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "City"
+            },
+            "postal_zone": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Postal zone"
+            },
+            "country": {
+              "type": "string",
+              "minLength": 1,
+              "description": "ISO alpha-2 country",
+              "x-nrs-resource": "/api/v1/invoice/resources/countries",
+              "pattern": "^[A-Z]{2}$"
+            },
+            "state": {
+              "type": "string",
+              "minLength": 1,
+              "description": "State code",
+              "x-nrs-resource": "/api/v1/invoice/resources/states",
+              "pattern": "^NG-[A-Z]{2}$"
+            },
+            "lga": {
+              "type": "string",
+              "minLength": 1,
+              "description": "LGA code belonging to state",
+              "x-nrs-resource": "/api/v1/invoice/resources/lgas",
+              "pattern": "^NG-[A-Z]{2}-[A-Z0-9]+$"
+            }
+          },
+          "required": [
+            "street_name",
+            "city_name",
+            "postal_zone",
+            "country",
+            "state",
+            "lga"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "party_name",
+        "tin",
+        "email",
+        "postal_address"
+      ],
+      "additionalProperties": false
+    },
+    "tax_representative_party": {
+      "type": "object",
+      "description": "Tax representative party",
+      "properties": {
+        "party_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Registered or individual name"
+        },
+        "tin": {
+          "type": "string",
+          "minLength": 1,
+          "description": "NRS-recognised Tax ID in tin wire field",
+          "pattern": "^[A-Za-z0-9-]{4,50}$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Party email",
+          "format": "email"
+        },
+        "telephone": {
+          "type": "string",
+          "minLength": 1,
+          "description": "International phone number",
+          "pattern": "^\\+[1-9][0-9]{6,14}$"
+        },
+        "business_description": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Business description"
+        },
+        "postal_address": {
+          "type": "object",
+          "description": "Structured party address",
+          "properties": {
+            "street_name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Street address"
+            },
+            "city_name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "City"
+            },
+            "postal_zone": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Postal zone"
+            },
+            "country": {
+              "type": "string",
+              "minLength": 1,
+              "description": "ISO alpha-2 country",
+              "x-nrs-resource": "/api/v1/invoice/resources/countries",
+              "pattern": "^[A-Z]{2}$"
+            },
+            "state": {
+              "type": "string",
+              "minLength": 1,
+              "description": "State code",
+              "x-nrs-resource": "/api/v1/invoice/resources/states",
+              "pattern": "^NG-[A-Z]{2}$"
+            },
+            "lga": {
+              "type": "string",
+              "minLength": 1,
+              "description": "LGA code belonging to state",
+              "x-nrs-resource": "/api/v1/invoice/resources/lgas",
+              "pattern": "^NG-[A-Z]{2}-[A-Z0-9]+$"
+            }
+          },
+          "required": [
+            "street_name",
+            "city_name",
+            "postal_zone",
+            "country",
+            "state",
+            "lga"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "party_name",
+        "tin",
+        "email",
+        "postal_address"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "business_id",
+    "irn",
+    "issue_date",
+    "invoice_type_code",
+    "invoice_kind",
+    "document_currency_code",
+    "tax_currency_code",
+    "accounting_supplier_party",
+    "tax_total",
+    "legal_monetary_total",
+    "invoice_line"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "invoice_kind": {
+            "enum": [
+              "B2B",
+              "B2G",
+              "G2B"
+            ]
+          }
+        },
+        "required": [
+          "invoice_kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "accounting_customer_party"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "invoice_type_code": {
+            "enum": [
+              "380",
+              "384"
+            ]
+          }
+        },
+        "required": [
+          "invoice_type_code"
+        ]
+      },
+      "then": {
+        "required": [
+          "billing_reference"
+        ]
+      }
+    }
+  ],
+  "examples": [
+    {
+      "business_id": "6389237e-4f6e-4371-aece-aea5d2536df3",
+      "irn": "DI20261211-A7F4C2D9-20261201",
+      "issue_date": "2026-12-01",
+      "due_date": "2026-12-31",
+      "issue_time": "09:30:00",
+      "tax_point_date": "2026-12-01",
+      "actual_delivery_date": "2026-12-01",
+      "payment_terms_note": "Payment due by the stated due date.",
+      "invoice_type_code": "381",
+      "invoice_kind": "B2B",
+      "payment_status": "PENDING",
+      "note": "Supply under agreed terms; values in Nigerian naira.",
+      "document_currency_code": "NGN",
+      "tax_currency_code": "NGN",
+      "buyer_reference": "PROC-2026-0489",
+      "order_reference": "PO-2026-0489",
+      "accounting_supplier_party": {
+        "party_name": "Aldercrest Agro-Industrial Trading Limited",
+        "tin": "76348219-0001",
+        "email": "accounts@aldercrest.example.com",
+        "telephone": "+2348025550148",
+        "business_description": "Livestock, food and specialist industrial supplies; contract cultivation",
+        "postal_address": {
+          "street_name": "24 Cedar Trade Avenue",
+          "city_name": "Aba",
+          "postal_zone": "450102",
+          "lga": "NG-AB-ANO",
+          "state": "NG-AB",
+          "country": "NG"
+        }
+      },
+      "accounting_customer_party": {
+        "party_name": "Meridian Grove Procurement Limited",
+        "tin": "83419572-0001",
+        "email": "procurement@meridiangrove.example.com",
+        "telephone": "+2348035550193",
+        "business_description": "Agricultural and equestrian supplies procurement and distribution",
+        "postal_address": {
+          "street_name": "18 Willow Commerce Road",
+          "city_name": "Aba",
+          "postal_zone": "450211",
+          "lga": "NG-AB-ASO",
+          "state": "NG-AB",
+          "country": "NG"
+        }
+      },
+      "payment_means": [
+        {
+          "payment_means_code": "30",
+          "payment_due_date": "2026-12-31"
+        }
+      ],
+      "allowance_charge": [
+        {
+          "charge_indicator": false,
+          "amount": 20000
+        }
+      ],
+      "tax_total": [
+        {
+          "tax_amount": 60750,
+          "tax_subtotal": [
+            {
+              "taxable_amount": 810000,
+              "tax_amount": 60750,
+              "tax_category": {
+                "id": "STANDARD_VAT",
+                "percent": 7.5
+              }
+            }
+          ]
+        }
+      ],
+      "legal_monetary_total": {
+        "line_extension_amount": 830000,
+        "tax_exclusive_amount": 810000,
+        "tax_inclusive_amount": 870750,
+        "payable_amount": 870750
+      },
+      "invoice_line": [
+        {
+          "invoiced_quantity": 1,
+          "line_extension_amount": 650000,
+          "discount_amount": 0,
+          "discount_rate": 0,
+          "fee_rate": 0,
+          "fee_amount": 0,
+          "item": {
+            "name": "Recreational riding horse",
+            "description": "Adult trained riding horse, not for food or breeding",
+            "sellers_item_identification": "HORSE"
+          },
+          "price": {
+            "price_amount": 650000,
+            "base_quantity": 1,
+            "price_unit": "EA"
+          },
+          "hsn_code": "0101.29",
+          "product_category": "Horses; live, other than pure-bred breeding animals"
+        },
+        {
+          "invoiced_quantity": 1,
+          "line_extension_amount": 180000,
+          "discount_amount": 0,
+          "discount_rate": 0,
+          "fee_rate": 0,
+          "fee_amount": 0,
+          "item": {
+            "name": "Rice cultivation service",
+            "description": "Contract crop cultivation per agreed work package",
+            "sellers_item_identification": "RICE-SVC"
+          },
+          "price": {
+            "price_amount": 180000,
+            "base_quantity": 1,
+            "price_unit": "EA"
+          },
+          "isic_code": "0112",
+          "service_category": "Growing of rice"
+        }
+      ],
+      "payee_party": {
+        "party_name": "Aldercrest Agro-Industrial Trading Limited",
+        "tin": "76348219-0001",
+        "email": "accounts@aldercrest.example.com",
+        "telephone": "+2348025550148",
+        "business_description": "Livestock, food and specialist industrial supplies; contract cultivation",
+        "postal_address": {
+          "street_name": "24 Cedar Trade Avenue",
+          "city_name": "Aba",
+          "postal_zone": "450102",
+          "lga": "NG-AB-ANO",
+          "state": "NG-AB",
+          "country": "NG"
+        }
+      },
+      "bill_party": {
+        "party_name": "Meridian Grove Procurement Limited",
+        "tin": "83419572-0001",
+        "email": "procurement@meridiangrove.example.com",
+        "telephone": "+2348035550193",
+        "business_description": "Agricultural and equestrian supplies procurement and distribution",
+        "postal_address": {
+          "street_name": "18 Willow Commerce Road",
+          "city_name": "Aba",
+          "postal_zone": "450211",
+          "lga": "NG-AB-ASO",
+          "state": "NG-AB",
+          "country": "NG"
+        }
+      },
+      "ship_party": {
+        "party_name": "Meridian Grove Procurement Limited",
+        "tin": "83419572-0001",
+        "email": "procurement@meridiangrove.example.com",
+        "telephone": "+2348035550193",
+        "business_description": "Agricultural and equestrian supplies procurement and distribution",
+        "postal_address": {
+          "street_name": "18 Willow Commerce Road",
+          "city_name": "Aba",
+          "postal_zone": "450211",
+          "lga": "NG-AB-ASO",
+          "state": "NG-AB",
+          "country": "NG"
+        }
+      },
+      "tax_representative_party": {
+        "party_name": "Northfern Trading and Advisory Limited",
+        "tin": "RN-847789",
+        "email": "accounts@northfern.example.com",
+        "telephone": "+2348075550162",
+        "business_description": "Agricultural procurement and commercial advisory",
+        "postal_address": {
+          "street_name": "31 Northfern Lane",
+          "city_name": "Aba",
+          "postal_zone": "450102",
+          "lga": "NG-AB-ANO",
+          "state": "NG-AB",
+          "country": "NG"
+        }
+      },
+      "accounting_cost": "CC-AGRI-001",
+      "invoice_delivery_period": {
+        "start_date": "2026-11-28",
+        "end_date": "2026-12-01"
+      },
+      "dispatch_document_reference": {
+        "irn": "DI20261101-A7F4C2D9-20261101",
+        "issue_date": "2026-11-01"
+      },
+      "receipt_document_reference": {
+        "irn": "DI20261101-A7F4C2D9-20261101",
+        "issue_date": "2026-11-01"
+      },
+      "originator_document_reference": {
+        "irn": "DI20261101-A7F4C2D9-20261101",
+        "issue_date": "2026-11-01"
+      },
+      "contract_document_reference": {
+        "irn": "DI20261101-A7F4C2D9-20261101",
+        "issue_date": "2026-11-01"
+      },
+      "additional_document_reference": [
+        {
+          "irn": "DI20261101-A7F4C2D9-20261101",
+          "issue_date": "2026-11-01"
+        }
+      ],
+      "billing_reference": [
+        {
+          "irn": "DI20261101-A7F4C2D9-20261101",
+          "issue_date": "2026-11-01"
+        }
+      ]
+    }
+  ]
+}

@@ -101,10 +101,10 @@ function qaStep10Run(array $options, ?string $root = null, ?callable $out = null
         '20261106_nrs_step3_queue.sql', '20261106_nrs_step4_document_evidence.sql',
         '20261107_erp_oauth_webhooks.sql', '20261107_invoice_buyer_address_snapshots.sql',
     ];
-    foreach ($requiredMigrations as $file) $check(is_file($root . '/migrations/' . $file), "Migration supplied: $file");
+    foreach ($requiredMigrations as $file) $check((is_file($root . '/migrations/' . $file) || is_file($root . '/migrations/old/' . $file)), "Migration supplied: $file");
     $router = is_file($root . '/index.php') ? (file_get_contents($root . '/index.php') ?: '') : '';
     $check(str_contains($router, 'POST /oauth/token') && str_contains($router, 'GET /integrations/v1/nrs-status'), 'ERP OAuth and read routes registered');
-    $check(!str_contains($router, 'POST /integrations/v1/invoices') && !str_contains($router, 'POST /integrations/v1/nrs-status'), 'ERP exposes no NRS/invoice write route');
+    $check(str_contains($router, 'POST /integrations/v1/invoices') && !str_contains($router, 'POST /integrations/v1/nrs-status'), 'ERP SI ingress is registered without production submission route');
     $nrs = is_file($root . '/includes/nrsClient.php') ? (file_get_contents($root . '/includes/nrsClient.php') ?: '') : '';
     $check(str_contains($nrs, 'NRS production requests are locked') && str_contains($nrs, 'NRS_SANDBOX_HTTP_ENABLED'), 'NRS production blocked; sandbox requires explicit switch');
     $token = is_file($root . '/routes/integrations/token.php') ? (file_get_contents($root . '/routes/integrations/token.php') ?: '') : '';

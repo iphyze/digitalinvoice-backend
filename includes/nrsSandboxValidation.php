@@ -25,15 +25,19 @@ function nrsPrepareSandboxValidation(array $local, array $resources): array
         (string) ($local['nrs_service_id'] ?? ''),
         (string) ($local['issue_date'] ?? '')
     );
+    $local = nrsEnrichLocalUbl($local, $resources);
     $ubl = firsUblPayload($local, [
         'business_id' => $local['nrs_business_id'] ?? null,
         'irn' => $irn,
+        'document_kind' => isset($local['local_credit_note_id']) ? 'credit_note' : 'invoice',
+        'source_irn' => $local['source_irn'] ?? null,
+        'source_issue_date' => $local['source_issue_date'] ?? null,
     ]);
     $checks = firsUblValidate($ubl, $local);
     if (!$checks['schema_valid']) {
         throw new DomainException('Local NRS UBL checks failed. Correct the invoice/organisation fields before sandbox validation.', 422);
     }
-    $codes = nrsOfficialCodePreflight($ubl, $resources);
+    $codes = nrsOfficialCodePreflight($ubl, $resources, $local);
     if (!$codes['passed']) {
         throw new DomainException('Synchronise official NRS resource catalogues and correct unmapped codes before sandbox validation.', 422);
     }
@@ -46,10 +50,10 @@ function nrsSandboxValidationResult(array $result, string $expectedIrn): array
     $body = $result['data'] ?? null;
     $status = (int) ($result['status'] ?? 0);
     $code = is_array($body) ? ($body['code'] ?? null) : null;
-    $successful = $status === 200 && (string) $code === '200'
-        && empty($body['errors']) && (($body['success'] ?? true) !== false)
+    $successful = in_array($status,[200,201],true) && in_array((string) $code,['200','201'],true)
+        && empty($body['error']) && empty($body['errors']) && (($body['success'] ?? true) !== false)
         && (($body['data']['valid'] ?? true) !== false)
-        && empty($body['data']['errors']);
+        && empty($body['data']['errors']) && empty($body['data']['error']) && (($body['data']['ok'] ?? true) !== false);
     $issuedIrn = null;
     if ($successful && is_array($body['data'] ?? null)) {
         $candidate = $body['data']['irn'] ?? $body['data']['IRN'] ?? null;

@@ -1,0 +1,420 @@
+{
+  "version": "1.1",
+  "reviewed_on": "2026-12-08",
+  "source_type": "Public documentation examples and integration-guide corroboration; not API responses, not exhaustive, not authenticated or suitable for production seeding.",
+  "lists": [
+    {
+      "key": "invoice_types",
+      "status": "documentation_example",
+      "source": [
+        "https://einvoice.nrs.gov.ng/docs/resources/get-invoice-type?version=1.1"
+      ],
+      "payload": [
+        {
+          "code": "380",
+          "label": "Credit Note"
+        },
+        {
+          "code": "381",
+          "label": "Commercial Invoice"
+        },
+        {
+          "code": "384",
+          "label": "Debit Note"
+        },
+        {
+          "code": "385",
+          "label": "Self Billed Invoice"
+        },
+        {
+          "code": "386",
+          "label": "Factored Invoice"
+        },
+        {
+          "code": "388",
+          "label": "Statement of Account"
+        },
+        {
+          "code": "389",
+          "label": "Purchase Order"
+        },
+        {
+          "code": "390",
+          "label": "Proforma Invoice"
+        },
+        {
+          "code": "392",
+          "label": "Consignment Invoice"
+        },
+        {
+          "code": "393",
+          "label": "Self-billed Credit Note"
+        },
+        {
+          "code": "394",
+          "label": "Self-billed Invoice"
+        },
+        {
+          "code": "395",
+          "label": "Credit Note Request"
+        },
+        {
+          "code": "396",
+          "label": "Invoice Request"
+        },
+        {
+          "code": "397",
+          "label": "Final Settlement"
+        },
+        {
+          "code": "399",
+          "label": "Bill of Lading"
+        },
+        {
+          "code": "400",
+          "label": "Waybill"
+        },
+        {
+          "code": "402",
+          "label": "Shipping Instructions"
+        },
+        {
+          "code": "404",
+          "label": "Certificate of Origin"
+        },
+        {
+          "code": "406",
+          "label": "Customs Declaration"
+        },
+        {
+          "code": "408",
+          "label": "Packing List"
+        }
+      ]
+    },
+    {
+      "key": "payment_means",
+      "status": "documentation_example",
+      "source": [
+        "https://einvoice.nrs.gov.ng/docs/resources/get-payment-means"
+      ],
+      "payload": [
+        {
+          "code": "10",
+          "label": "Cash"
+        },
+        {
+          "code": "20",
+          "label": "Cheque"
+        },
+        {
+          "code": "30",
+          "label": "Credit Transfer"
+        },
+        {
+          "code": "31",
+          "label": "Debit Transfer"
+        },
+        {
+          "code": "42",
+          "label": "ACH Credit"
+        },
+        {
+          "code": "43",
+          "label": "ACH Debit"
+        },
+        {
+          "code": "48",
+          "label": "Bank Card"
+        },
+        {
+          "code": "49",
+          "label": "Direct Debit"
+        },
+        {
+          "code": "50",
+          "label": "Credit Card"
+        },
+        {
+          "code": "58",
+          "label": "Banker's Draft"
+        },
+        {
+          "code": "97",
+          "label": "Other"
+        },
+        {
+          "code": "ZZZ",
+          "label": "Mutually Defined"
+        }
+      ]
+    },
+    {
+      "key": "currencies",
+      "status": "documentation_example",
+      "source": [
+        "https://einvoice.nrs.gov.ng/docs/system-integrator/invoice-schema"
+      ],
+      "payload": [
+        {
+          "code": "NGN",
+          "label": "Nigerian naira"
+        }
+      ]
+    },
+    {
+      "key": "tax_categories",
+      "status": "documentation_example",
+      "source": [
+        "https://einvoice.nrs.gov.ng/docs/resources/get-tax-categories?version=1.1"
+      ],
+      "payload": [
+        {
+          "code": "STANDARD_GST",
+          "label": "Standard Gst"
+        },
+        {
+          "code": "REDUCED_GST",
+          "label": "Reduced Gst"
+        },
+        {
+          "code": "ZERO_GST",
+          "label": "Zero Gst"
+        },
+        {
+          "code": "STANDARD_VAT",
+          "label": "Standard Vat"
+        },
+        {
+          "code": "REDUCED_VAT",
+          "label": "Reduced Vat"
+        },
+        {
+          "code": "ZERO_VAT",
+          "label": "Zero Vat"
+        },
+        {
+          "code": "STATE_SALES_TAX",
+          "label": "State Sales Tax"
+        },
+        {
+          "code": "LOCAL_SALES_TAX",
+          "label": "Local Sales Tax"
+        },
+        {
+          "code": "ALCOHOL_EXCISE_TAX",
+          "label": "Alcohol Excise Tax"
+        },
+        {
+          "code": "TOBACCO_EXCISE_TAX",
+          "label": "Tobacco Excise Tax"
+        },
+        {
+          "code": "FUEL_EXCISE_TAX",
+          "label": "Fuel Excise Tax"
+        },
+        {
+          "code": "SOCIAL_SECURITY_TAX",
+          "label": "Social Security Tax"
+        },
+        {
+          "code": "MEDICARE_TAX",
+          "label": "Medicare Tax"
+        },
+        {
+          "code": "REAL_ESTATE_TAX",
+          "label": "Real Estate Tax"
+        },
+        {
+          "code": "PERSONAL_PROPERTY_TAX",
+          "label": "Personal Property Tax"
+        },
+        {
+          "code": "CARBON_TAX",
+          "label": "Carbon Tax"
+        },
+        {
+          "code": "PLASTIC_TAX",
+          "label": "Plastic Tax"
+        },
+        {
+          "code": "IMPORT_DUTY",
+          "label": "Import Duty"
+        },
+        {
+          "code": "EXPORT_DUTY",
+          "label": "Export Duty"
+        },
+        {
+          "code": "LUXURY_TAX",
+          "label": "Luxury Tax"
+        },
+        {
+          "code": "SERVICE_TAX",
+          "label": "Service Tax"
+        },
+        {
+          "code": "TOURISM_TAX",
+          "label": "Tourism Tax"
+        },
+        {
+          "code": "WITHHOLDING_TAX",
+          "label": "Withholding Tax"
+        },
+        {
+          "code": "STAMP_DUTY",
+          "label": "Stamp Duty"
+        },
+        {
+          "code": "EXEMPTED",
+          "label": "Exempted"
+        }
+      ]
+    },
+    {
+      "key": "quantity_codes",
+      "status": "documentation_example",
+      "source": [
+        "https://einvoice.nrs.gov.ng/changelog",
+        "https://einvoice.nrs.gov.ng/docs/resources/invoice-quantity-codes?version=1.1",
+        "https://einvoice.nrs.gov.ng/docs/system-integrator/invoice-schema?version=1.1"
+      ],
+      "payload": [
+        {
+          "code": "EA",
+          "label": "Each"
+        },
+        {
+          "code": "XBG",
+          "label": "Bag"
+        },
+        {
+          "code": "10",
+          "label": "group"
+        },
+        {
+          "code": "11",
+          "label": "outfit"
+        },
+        {
+          "code": "LTR",
+          "label": "Litre"
+        },
+        {
+          "code": "KGM",
+          "label": "Kilogram"
+        }
+      ]
+    },
+    {
+      "key": "countries",
+      "status": "documentation_example",
+      "source": [
+        "https://einvoice.nrs.gov.ng/docs/system-integrator/invoice-schema"
+      ],
+      "payload": [
+        {
+          "code": "NG",
+          "label": "Nigeria"
+        }
+      ]
+    },
+    {
+      "key": "states",
+      "status": "documentation_example",
+      "source": [
+        "https://einvoice.nrs.gov.ng/docs/resources/lgas?version=1.1"
+      ],
+      "payload": [
+        {
+          "code": "NG-AB",
+          "label": "Abia"
+        },
+        {
+          "code": "NG-AD",
+          "label": "Adamawa"
+        }
+      ]
+    },
+    {
+      "key": "lgas",
+      "status": "documentation_example",
+      "source": [
+        "https://einvoice.nrs.gov.ng/docs/resources/lgas?version=1.1"
+      ],
+      "payload": [
+        {
+          "code": "NG-AB-ANO",
+          "label": "Aba North",
+          "state_code": "NG-AB"
+        },
+        {
+          "code": "NG-AB-ASO",
+          "label": "Aba South",
+          "state_code": "NG-AB"
+        }
+      ]
+    },
+    {
+      "key": "hs_codes",
+      "status": "documentation_example",
+      "source": [
+        "https://einvoice.nrs.gov.ng/docs/resources/get-products-codes?version=1.1",
+        "https://einvoice.nrs.gov.ng/docs/resources/get-vat-exemptions?version=1.1"
+      ],
+      "payload": [
+        {
+          "code": "0104.10",
+          "label": "Sheep; live"
+        },
+        {
+          "code": "2915.31",
+          "label": "Ethyl acetate"
+        },
+        {
+          "code": "1006.30",
+          "label": "Cereals; rice, semi-milled or wholly milled, whether or not polished or glazed"
+        },
+        {
+          "code": "0101.29",
+          "label": "Horses; live, other than pure-bred breeding animals"
+        },
+        {
+          "code": "0101.30",
+          "label": "Asses; live"
+        }
+      ]
+    },
+    {
+      "key": "service_codes",
+      "status": "documentation_example",
+      "source": [
+        "https://einvoice.nrs.gov.ng/docs/resources/get-service-codes"
+      ],
+      "payload": [
+        {
+          "code": "0114",
+          "label": "Growing of sugar cane"
+        },
+        {
+          "code": "0112",
+          "label": "Growing of rice"
+        }
+      ]
+    },
+    {
+      "key": "vat_exemptions",
+      "status": "documentation_example",
+      "source": [
+        "https://einvoice.nrs.gov.ng/docs/resources/get-vat-exemptions?version=1.1"
+      ],
+      "payload": [
+        {
+          "code": "2915.31",
+          "label": "Ethyl acetate",
+          "tariff_category": "Medical, veterinary and pharmaceutical raw materials and products"
+        }
+      ]
+    }
+  ]
+}

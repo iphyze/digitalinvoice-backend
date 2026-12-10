@@ -5,10 +5,10 @@ declare(strict_types=1);
 require_once __DIR__ . '/security.php';
 require_once __DIR__ . '/rateLimiter.php';
 
-/** Machine-to-machine read scopes; never expose NRS production writes. */
+/** Machine-to-machine scopes; SI ingress does not unlock NRS production transport. */
 function erpAllowedScopes(): array
 {
-    return ['customers:read', 'items:read', 'invoices:read', 'credit_notes:read', 'payments:read', 'nrs:read'];
+    return ['customers:read', 'items:read', 'invoices:read', 'credit_notes:read', 'payments:read', 'nrs:read', 'invoices.write', 'credit_notes.write', 'payments.write', 'resources.read'];
 }
 
 function erpParseScopes(mixed $input, bool $allowEmpty = false): array

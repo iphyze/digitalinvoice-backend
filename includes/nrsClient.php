@@ -50,6 +50,7 @@ function nrsEndpoint(string $name, array $params = []): array
             'quantity_codes' => 'invoice-quantity-codes',
             'states' => 'states',
             'lgas' => 'lgas',
+            'countries' => 'countries',
         ];
         $key = substr($name, 9);
         if (!isset($resources[$key])) throw new InvalidArgumentException('Unknown NRS resource.');
@@ -136,7 +137,8 @@ function nrsSandboxGate(array $settings, array $env): array
         || str_ends_with($host, '.local')) {
         throw new DomainException('Sandbox hostname is not permitted.', 403);
     }
-    if (empty($settings['firs_api_key']) || empty($settings['firs_secret_key'])) {
+    if (empty($settings['firs_api_key']) || empty($settings['firs_secret_key'])
+        || preg_match('/[\r\n]/', (string)$settings['firs_api_key']) || preg_match('/[\r\n]/', (string)$settings['firs_secret_key'])) {
         throw new DomainException('NRS sandbox API key and secret key are required.', 403);
     }
     return ['url' => $url, 'secret_header' => nrsSecretHeaderName((string) ($env['NRS_SECRET_HEADER'] ?? 'x-api-secret'))];
@@ -146,6 +148,8 @@ function nrsSandboxGate(array $settings, array $env): array
  * Actual network function. Only callable after nrsSandboxGate succeeds.
  * Request + response payloads must never be directly written to firs_api_logs.
  */
+class NrsSandboxTimeout extends RuntimeException {}
+
 function nrsSandboxCurl(array $gate, array $settings, array $operation, array $body = []): array
 {
     if (!function_exists('curl_init')) throw new RuntimeException('PHP cURL is required for sandbox testing.');
@@ -176,31 +180,33 @@ function nrsSandboxCurl(array $gate, array $settings, array $operation, array $b
     curl_setopt_array($handle, $options);
     $raw = curl_exec($handle);
     $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
-    $error = $raw === false ? curl_error($handle) : '';
+    $errno = curl_errno($handle);
     curl_close($handle);
+    if ($raw === false && $errno === CURLE_OPERATION_TIMEDOUT) throw new NrsSandboxTimeout('NRS sandbox request timed out.');
     if ($raw === false) throw new RuntimeException('NRS sandbox network request failed (transport).');
     if (strlen($raw) > 2 * 1024 * 1024) throw new RuntimeException('NRS sandbox response exceeded size limit.');
     $data = json_decode($raw, true);
+    if (!is_array($data) && $status >= 500 && $status <= 599) $data = [];
     if (!is_array($data)) throw new RuntimeException('NRS sandbox response was not JSON.');
     return ['status' => $status, 'data' => $data];
 }
 
-function nrsSandboxRequest(array $settings, array $env, string $operation, array $params = [], array $body = [], ?callable $audit = null): array
+function nrsSandboxRequest(array $settings, array $env, string $operation, array $params = [], array $body = [], ?callable $audit = null, ?callable $transport = null): array
 {
     $gate = nrsSandboxGate($settings, $env);
     $endpoint = nrsEndpoint($operation, $params);
-    // Never blindly retry sign, confirm, transmit, acknowledgement or payment status changes.
-    $max = $endpoint['method'] === 'GET' ? 2 : 1;
+    // Only read-only GET operations can retry; POST/PATCH require reconciliation.
+    $max = $endpoint['method'] === 'GET' && !in_array($operation, ['transmit_health','transmit_pull'], true) ? 2 : 1;
     $last = null;
     for ($attempt = 0; $attempt < $max; $attempt++) {
         try {
-            $result = nrsSandboxCurl($gate, $settings, $endpoint, $body);
+            $result = ($transport ?? 'nrsSandboxCurl')($gate, $settings, $endpoint, $body);
             if ($audit) $audit(nrsAuditSummary($operation, $endpoint['method'], $body, $result['data'], $result['status']));
             $last = $result;
             if ($result['status'] < 500 || $attempt === $max - 1) return $result;
         } catch (Throwable $e) {
             if ($audit) $audit(['operation' => $operation, 'method' => $endpoint['method'], 'status' => 0, 'error_code' => 'transport_failure']);
-            if ($attempt === $max - 1) throw $e;
+            if (!($e instanceof NrsSandboxTimeout) || $attempt === $max - 1) throw $e;
         }
         usleep(200000 * ($attempt + 1));
     }

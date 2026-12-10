@@ -13,7 +13,7 @@ function nrsSyncableResourceKeys(): array
 {
     return [
         'invoice_types', 'payment_means', 'tax_categories', 'currencies',
-        'hs_codes', 'service_codes', 'quantity_codes', 'states', 'lgas',
+        'hs_codes', 'service_codes', 'quantity_codes', 'states', 'lgas', 'countries', 'vat_exemptions',
     ];
 }
 
@@ -59,28 +59,40 @@ function nrsParseResourceResponse(array $response, string $key): array
         if (!is_array($row)) {
             throw new RuntimeException('NRS resource entry has an unexpected structure at row ' . ($index + 1) . '.');
         }
-        $value = $row['code'] ?? $row['id'] ?? null;
+        $value = match ($key) {
+            'vat_exemptions' => $row['harmonized_system_code'] ?? null,
+            'hs_codes' => $row['hscode'] ?? $row['code'] ?? null,
+            'countries' => $row['alpha_2'] ?? $row['code'] ?? null,
+            default => $row['code'] ?? $row['id'] ?? null,
+        };
         if (!is_string($value) && !is_int($value)) {
             throw new RuntimeException('NRS resource entry is missing its code.');
         }
         // Preserve leading zeros and supplier-provided code case for the
-        // official response. Uppercase is safe for NRS alphanumeric codes.
-        $code = strtoupper(trim((string) $value));
-        if ($code === '' || strlen($code) > 100 || !preg_match('/^[A-Z0-9_.\/-]+$/D', $code)) {
+        // official response. Uppercase is used only to detect duplicates.
+        $code = trim((string) $value);
+        $normalised = strtoupper($code);
+        if ($code === '' || strlen($code) > 100 || !preg_match('/^[A-Za-z0-9_.\/-]+$/D', $code)) {
             throw new RuntimeException('NRS resource response includes an invalid code.');
         }
-        if (isset($entries[$code])) {
+        if (isset($entries[$normalised])) {
             throw new RuntimeException('NRS resource response contains duplicate codes.');
         }
-        $label = trim((string) ($row['name'] ?? $row['value'] ?? $row['label'] ?? $row['description'] ?? $code));
+        $label = trim((string) ($row['name'] ?? $row['value'] ?? $row['label'] ?? $row['tariff'] ?? $row['description'] ?? $code));
         $description = trim((string) ($row['description'] ?? ''));
-        $entries[$code] = [
+        $entries[$normalised] = [
             'code' => $code,
             'value' => $code,
             'label' => nrsResourceTruncate($label !== '' ? $label : $code, 240),
             'description' => $description !== '' ? nrsResourceTruncate($description, 500) : null,
             'active' => true,
         ];
+        if ($key === 'lgas' && isset($row['state_code']) && is_string($row['state_code'])) {
+            $entries[$normalised]['state_code'] = strtoupper(trim($row['state_code']));
+        }
+        if ($key === 'vat_exemptions' && isset($row['tariff_category']) && is_string($row['tariff_category'])) {
+            $entries[$normalised]['tariff_category'] = nrsResourceTruncate($row['tariff_category'], 240);
+        }
     }
     return array_values($entries);
 }

@@ -6,6 +6,7 @@ require_once __DIR__ . '/invoiceService.php';
 require_once __DIR__ . '/masterDataService.php';
 require_once __DIR__ . '/platformService.php';
 require_once __DIR__ . '/fieldEncryption.php';
+require_once __DIR__ . '/nrsQr.php';
 require_once __DIR__ . '/firsReadinessChecks.php';
 require_once __DIR__ . '/firsUblAdapter.php';
 require_once __DIR__ . '/nrsCompliancePreflight.php';
@@ -32,7 +33,7 @@ function firsDefaultResourceCatalogue(): array
         ],
         'payment_means' => [
             'label' => 'Payment means',
-            'endpoint' => '/api/v1/invoice/resources/payment-means',
+            'endpoint' => '/api/v1/invoice/resources/payment_means',
             'description' => 'Recognized payment method codes used when an invoice payload defines how the buyer will pay.',
         ],
         'tax_categories' => [
@@ -64,6 +65,11 @@ function firsDefaultResourceCatalogue(): array
             'label' => 'NRS local government codes',
             'endpoint' => '/api/v1/invoice/resources/lgas',
             'description' => 'Official LGA codes from the NRS sandbox resource endpoint.',
+        ],
+        'countries' => [
+            'label' => 'NRS country codes',
+            'endpoint' => '/api/v1/invoice/resources/countries',
+            'description' => 'Country codes for NRS party addresses; authenticated sync required.',
         ],
         'unit_codes' => [
             'label' => 'Unit codes',
@@ -220,8 +226,9 @@ function firsResourceOptions(mysqli $conn): array
     $options = [];
     foreach ($resources as $resource) {
         $key = (string) $resource['key'];
-        $entries = firsNormaliseResourceEntries($resource['payload'] ?? null);
-        if ($entries === [] && isset($defaults[$key])) {
+        $entries = ($resource['status'] ?? '') === 'synced' && !empty($resource['synced_at'])
+            ? ($resource['payload'] ?? []) : firsNormaliseResourceEntries($resource['payload'] ?? null);
+        if ($entries === [] && ($resource['status'] ?? '') !== 'synced' && isset($defaults[$key])) {
             $entries = firsNormaliseResourceEntries($defaults[$key]);
         }
         $options[$key] = array_values(array_filter($entries, static fn(array $entry): bool => (bool) ($entry['active'] ?? true)));
@@ -261,6 +268,11 @@ function firsSaveResourceCatalogue(mysqli $conn, array $actor, array $payload): 
     if (!isset($defaults[$key])) {
         throw new Exception('Select a valid FIRS/MBS resource catalogue.', 422);
     }
+    foreach (firsFetchResourceCatalogue($conn) as $resource) {
+        if ($resource['key'] === $key && $resource['status'] === 'synced') {
+            throw new Exception('Authenticated NRS catalogues are read-only; use Sync NRS to refresh.', 422);
+        }
+    }
     $entries = firsNormaliseResourceEntries($payload['entries'] ?? []);
     if ($entries === []) {
         throw new Exception('Add at least one resource entry before saving.', 422);
@@ -280,8 +292,8 @@ function firsSaveResourceCatalogue(mysqli $conn, array $actor, array $payload): 
     $actorId = (int) ($actor['id'] ?? 0);
     $stmt = $conn->prepare(
         'INSERT INTO firs_resource_cache (resource_key, resource_label, endpoint_path, description, status, payload, updated_by_user_id, synced_at) '
-        . 'VALUES (?, ?, ?, ?, \'manual_seed\', ?, ?, NOW()) '
-        . 'ON DUPLICATE KEY UPDATE resource_label = VALUES(resource_label), endpoint_path = VALUES(endpoint_path), description = VALUES(description), status = VALUES(status), payload = VALUES(payload), updated_by_user_id = VALUES(updated_by_user_id), synced_at = NOW(), updated_at = NOW()'
+        . 'VALUES (?, ?, ?, ?, \'manual_seed\', ?, ?, NULL) '
+        . 'ON DUPLICATE KEY UPDATE resource_label = VALUES(resource_label), endpoint_path = VALUES(endpoint_path), description = VALUES(description), status = VALUES(status), payload = VALUES(payload), updated_by_user_id = VALUES(updated_by_user_id), synced_at = NULL, updated_at = NOW()'
     );
     $stmt->bind_param('sssssi', $key, $definition['label'], $definition['endpoint'], $definition['description'], $json, $actorId);
     $stmt->execute();
@@ -302,6 +314,8 @@ function firsPlatformSettingKeys(): array
         'firs_merchant_id',
         'firs_api_key',
         'firs_secret_key',
+        'firs_sandbox_qr_keys',
+        'firs_production_qr_keys',
         'firs_access_point_provider',
         'firs_enable_live_submission',
         'firs_enable_pay_now_links',
@@ -319,6 +333,8 @@ function firsDefaultSettings(): array
         'firs_merchant_id' => '',
         'firs_api_key' => '',
         'firs_secret_key' => '',
+        'firs_sandbox_qr_keys' => '',
+        'firs_production_qr_keys' => '',
         'firs_access_point_provider' => '',
         'firs_enable_live_submission' => '0',
         'firs_enable_pay_now_links' => '0',
@@ -351,11 +367,16 @@ function firsFetchPlatformSettings(mysqli $conn, bool $includeSensitive = false)
             continue;
         }
         $storedValue = (string) ($row['setting_value'] ?? '');
-        if (in_array($key, ['firs_api_key', 'firs_secret_key'], true)) {
+        if (in_array($key, ['firs_api_key', 'firs_secret_key', 'firs_sandbox_qr_keys', 'firs_production_qr_keys'], true)) {
             // API responses never reveal integration credentials. Decryption is
             // available to a future server-to-server sandbox/production adapter.
-            $settings[$key] = $includeSensitive && $storedValue !== ''
-                ? decryptSensitiveSetting($key, $storedValue) : $storedValue;
+            // Production QR material is write-only here; no production transport exists.
+            if ($key === 'firs_production_qr_keys') {
+                $settings[$key] = $storedValue === '' ? '' : '********';
+            } else {
+                $settings[$key] = $includeSensitive && $storedValue !== ''
+                    ? decryptSensitiveSetting($key, $storedValue) : $storedValue;
+            }
         } else {
             $settings[$key] = $storedValue;
         }
@@ -367,8 +388,10 @@ function firsFetchPlatformSettings(mysqli $conn, bool $includeSensitive = false)
     $hasApiKey = trim((string) $settings['firs_api_key']) !== '';
     $hasSecret = trim((string) $settings['firs_secret_key']) !== '';
 
+    $hasSandboxQr = trim((string) $settings['firs_sandbox_qr_keys']) !== '';
+    $hasProductionQr = trim((string) $settings['firs_production_qr_keys']) !== '';
     if (!$includeSensitive) {
-        foreach (['firs_api_key', 'firs_secret_key'] as $key) {
+        foreach (['firs_api_key', 'firs_secret_key', 'firs_sandbox_qr_keys', 'firs_production_qr_keys'] as $key) {
             if (trim((string) $settings[$key]) !== '') {
                 $settings[$key] = '********';
             }
@@ -384,6 +407,8 @@ function firsFetchPlatformSettings(mysqli $conn, bool $includeSensitive = false)
         'sensitive' => [
             'firs_api_key' => $hasApiKey,
             'firs_secret_key' => $hasSecret,
+            'firs_sandbox_qr_keys' => $hasSandboxQr,
+            'firs_production_qr_keys' => $hasProductionQr,
         ],
         'flags' => [
             'licensed' => $licensed,
@@ -410,6 +435,17 @@ function firsSavePlatformSettings(mysqli $conn, array $actor, array $payload): a
         if (!array_key_exists($key, $payload)) {
             continue;
         }
+        if (in_array($key, ['firs_sandbox_qr_keys','firs_production_qr_keys'],true)) {
+            // Replace both key components and their taxpayer binding as one encrypted value.
+            if (!is_array($payload[$key])) throw new DomainException('Provide the complete NRS cryptographic key pair.',422);
+            $encrypted = encryptSensitiveSetting($key,json_encode(nrsQrKeyBundle($payload[$key]),JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES));
+            // Avoid silently truncated ciphertext on legacy VARCHAR installations.
+            $column = $conn->query("SELECT CHARACTER_MAXIMUM_LENGTH AS capacity FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='platform_settings' AND COLUMN_NAME='setting_value'");
+            $capacity = (int)($column->fetch_assoc()['capacity'] ?? 0); $column->free();
+            if ($capacity < strlen($encrypted)) throw new DomainException('Platform settings storage is too small for encrypted NRS keys. Contact the administrator.',409);
+            $updates[$key] = $encrypted;
+            continue;
+        }
         $value = trim((string) ($payload[$key] ?? ''));
         if ($key === 'firs_integration_status' && !in_array($value, $allowedStatuses, true)) {
             throw new Exception('Select a valid FIRS integration status.', 422);
@@ -423,13 +459,13 @@ function firsSavePlatformSettings(mysqli $conn, array $actor, array $payload): a
         } elseif ($key === 'firs_sandbox_enabled') {
             $value = firsBooleanSetting($value) ? '1' : '0';
         }
-        if (in_array($key, ['firs_api_key', 'firs_secret_key'], true) && $value === '********') {
+        if (in_array($key, ['firs_api_key', 'firs_secret_key', 'firs_sandbox_qr_keys', 'firs_production_qr_keys'], true) && $value === '********') {
             continue;
         }
         if ($key === 'firs_pay_now_enabled') {
             continue;
         }
-        if (in_array($key, ['firs_api_key', 'firs_secret_key'], true)) {
+        if (in_array($key, ['firs_api_key', 'firs_secret_key', 'firs_sandbox_qr_keys', 'firs_production_qr_keys'], true)) {
             if (str_starts_with($value, 'enc:v1:')) {
                 throw new Exception('Submit the original credential, not an encrypted database value.', 422);
             }
@@ -448,7 +484,7 @@ function firsSavePlatformSettings(mysqli $conn, array $actor, array $payload): a
     );
     foreach ($updates as $key => $value) {
         $type = in_array($key, ['firs_enable_live_submission', 'firs_enable_pay_now_links', 'firs_sandbox_enabled'], true) ? 'bool' : 'string';
-        $sensitive = in_array($key, ['firs_api_key', 'firs_secret_key'], true) ? 1 : 0;
+        $sensitive = in_array($key, ['firs_api_key', 'firs_secret_key', 'firs_sandbox_qr_keys', 'firs_production_qr_keys'], true) ? 1 : 0;
         $actorId = (int) ($actor['id'] ?? 0);
         $stmt->bind_param('sssii', $key, $value, $type, $sensitive, $actorId);
         $stmt->execute();
@@ -477,18 +513,18 @@ function firsFetchResourceCatalogue(mysqli $conn): array
             $payload = is_array($decoded) ? $decoded : null;
         }
         $resourceKey = (string) $row['resource_key'];
-        if ($payload === null && isset(firsDefaultResourceEntries()[$resourceKey])) {
+        if ($payload === null && ($row['status'] ?? '') !== 'synced' && isset(firsDefaultResourceEntries()[$resourceKey])) {
             $payload = firsDefaultResourceEntries()[$resourceKey];
         }
         $byKey[$resourceKey] = [
             'key' => $resourceKey,
             'label' => (string) ($row['resource_label'] ?: ($defaults[$resourceKey]['label'] ?? $resourceKey)),
-            'endpoint' => (string) ($row['endpoint_path'] ?: ($defaults[$resourceKey]['endpoint'] ?? '')),
+            'endpoint' => (string) ($defaults[$resourceKey]['endpoint'] ?? $row['endpoint_path'] ?? ''),
             'description' => (string) ($row['description'] ?: ($defaults[$resourceKey]['description'] ?? '')),
             'status' => (string) ($row['status'] ?: 'pending_license'),
             'payload' => $payload,
             'entries_count' => is_array($payload) ? count($payload) : 0,
-            'synced_at' => $row['synced_at'] ?? null,
+            'synced_at' => ($row['status'] ?? '') === 'synced' ? ($row['synced_at'] ?? null) : null,
             'updated_at' => $row['updated_at'] ?? null,
         ];
     }
@@ -675,13 +711,16 @@ function firsPrepareInvoice(mysqli $conn, array $user, int $invoiceId): array
     $organizationId = (int) $user['organization_id'];
     $payload = firsLocalInvoicePayload($conn, $organizationId, $invoiceId);
     $checks = firsPayloadChecks($payload);
+    $resources = firsFetchResourceCatalogue($conn);
+    $payload = nrsEnrichLocalUbl($payload, $resources);
     $ubl = firsUblPayload($payload, ['business_id' => $payload['nrs_business_id'] ?? null, 'irn' => $payload['nrs_irn'] ?? null]);
     $ublChecks = firsUblValidate($ubl, $payload);
-    $officialCodes = nrsOfficialCodePreflight($ubl, firsFetchResourceCatalogue($conn));
-    $readinessStatus = count($checks['errors']) === 0 && $ublChecks['schema_valid'] ? 'ready' : 'blocked';
+    $officialCodes = nrsOfficialCodePreflight($ubl, $resources, $payload);
+    $readinessStatus = count($checks['errors']) === 0 && $ublChecks['schema_valid'] && $officialCodes['passed'] ? 'ready' : 'blocked';
     $externalStatus = 'not_submitted';
     $payloadJson = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     $allErrors = array_merge($checks['errors'], array_map(static fn(array $issue): string => $issue['field'] . ': ' . $issue['message'], $ublChecks['errors']));
+    foreach ($officialCodes['issues'] as $issue) $allErrors[] = $issue['field'] . ': ' . $issue['reason'];
     $allWarnings = array_merge($checks['warnings'], array_map(static fn(array $issue): string => $issue['field'] . ': ' . $issue['message'], $ublChecks['warnings']));
     $errorsJson = json_encode($allErrors, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     $warningsJson = json_encode($allWarnings, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
@@ -761,9 +800,9 @@ function firsLocalCreditNotePayload(mysqli $conn, int $organizationId, int $cred
             'taxable_amount' => $item['taxable_amount'],
             'tax_amount' => $item['tax_amount'],
             'tax_rate_percent' => $item['tax_rate_percent'],
-            'tax_code' => $item['tax_code_snapshot'],
+            'tax_code' => $sourceLine['tax_code'] ?? $item['tax_code_snapshot'],
             'tax_treatment' => $item['tax_treatment_snapshot'],
-            'unit_code' => $item['unit_code_snapshot'],
+            'unit_code' => $sourceLine['unit_code'] ?? $item['unit_code_snapshot'],
         ]);
     }
     $source['items'] = $lines;
@@ -776,6 +815,7 @@ function firsLocalCreditNotePayload(mysqli $conn, int $organizationId, int $cred
     $source['local_credit_note_id'] = (int) $credit['id'];
     $source['status'] = $credit['status'];
     $source['invoice_number'] = $credit['credit_note_number'];
+    $source['source_issue_date'] = $source['issue_date'];
     $source['issue_date'] = $credit['credit_note_date'];
     $source['due_date'] = $credit['credit_note_date'];
     $source['note'] = $credit['reason'];
@@ -785,7 +825,6 @@ function firsLocalCreditNotePayload(mysqli $conn, int $organizationId, int $cred
     ]));
     $source['source_irn'] = $source['nrs_irn'] ?? null;
     $source['nrs_irn'] = null; // Credit notes do not have an NRS IRN column yet.
-    $source['source_issue_date'] = $credit['invoice_date'];
     return $source;
 }
 
@@ -793,6 +832,8 @@ function firsPrepareCreditNote(mysqli $conn, array $user, int $creditNoteId): ar
 {
     $org = (int) $user['organization_id'];
     $local = firsLocalCreditNotePayload($conn, $org, $creditNoteId);
+    $resources = firsFetchResourceCatalogue($conn);
+    $local = nrsEnrichLocalUbl($local, $resources);
     $ubl = firsUblPayload($local, [
         'document_kind' => 'credit_note',
         'business_id' => $local['nrs_business_id'] ?? null,
@@ -800,6 +841,9 @@ function firsPrepareCreditNote(mysqli $conn, array $user, int $creditNoteId): ar
         'source_issue_date' => $local['source_issue_date'] ?? null,
     ]);
     $result = firsUblValidate($ubl, $local);
+    $codes = nrsOfficialCodePreflight($ubl, $resources, $local);
+    foreach ($codes['issues'] as $issue) $result['errors'][] = ['field' => $issue['field'], 'code' => 'official_catalogue', 'message' => $issue['reason']];
+    $result['schema_valid'] = $result['schema_valid'] && $codes['passed'];
     if ($local['status'] !== 'approved') {
         $result['errors'][] = ['field' => 'status', 'code' => 'approval', 'message' => 'Approve the credit note before future NRS submission.'];
         $result['schema_valid'] = false;

@@ -31,14 +31,38 @@ function firsUblOptional(mixed $text): ?string
     return $value === '' ? null : $value;
 }
 
+/** Omit unavailable data; zero, false and numeric values remain intact. */
+function firsUblPrune(array $value): array
+{
+    $list = array_is_list($value);
+    foreach ($value as $key => $entry) {
+        if (is_array($entry)) $entry = firsUblPrune($entry);
+        if ($entry === null || $entry === '' || $entry === []) unset($value[$key]);
+        else $value[$key] = $entry;
+    }
+    return $list ? array_values($value) : $value;
+}
+
+function firsUblPhone(mixed $phone, string $country): ?string
+{
+    $value = firsUblOptional($phone);
+    if ($value === null) return null;
+    $value = preg_replace('/[\s().-]+/', '', $value);
+    if (str_starts_with($value, '00')) $value = '+' . substr($value, 2);
+    if ($country === 'NG' && preg_match('/^0[0-9]{10}$/D', $value)) $value = '+234' . substr($value, 1);
+    if ($country === 'NG' && preg_match('/^234[0-9]{10}$/D', $value)) $value = '+' . $value;
+    return $value; // invalid supplied data is rejected in preflight, never hidden
+}
+
 function firsUblParty(array $party): array
 {
     $address = $party['postal_address'] ?? [];
+    $country = strtoupper(trim((string) ($address['country'] ?? $party['country_code'] ?? '')));
     return [
         'party_name' => firsUblOptional($party['name'] ?? null),
         'tin' => firsUblOptional($party['tin'] ?? null),
         'email' => firsUblOptional($party['email'] ?? null),
-        'telephone' => firsUblOptional($party['phone'] ?? null),
+        'telephone' => firsUblPhone($party['phone'] ?? null, $country),
         'business_description' => firsUblOptional($party['business_description'] ?? null),
         'postal_address' => [
             'street_name' => firsUblOptional($address['street_name'] ?? $party['address'] ?? null),
@@ -46,24 +70,27 @@ function firsUblParty(array $party): array
             'postal_zone' => firsUblOptional($address['postal_zone'] ?? null),
             'lga' => firsUblOptional($address['lga'] ?? null),
             'state' => firsUblOptional($address['state'] ?? null),
-            'country' => strtoupper((string) ($address['country'] ?? $party['country_code'] ?? 'NG')),
+            'country' => firsUblOptional($country),
         ],
     ];
 }
 
 function firsUblInvoiceType(string $local, bool $creditNote): ?string
 {
-    if ($creditNote) return '381'; // UNTDID 1001 credit note
+    if ($creditNote) return '380'; // NRS v1.1 resource code, not generic UBL code
+    if (preg_match('/^\d{3}$/D', $local)) return $local; // Explicit NRS resource code
     return [
-        'commercial_invoice' => '380', // UNTDID 1001 commercial invoice
-        'credit_invoice' => '381',
+        'commercial_invoice' => '381', // NRS v1.1 Commercial Invoice
+        'credit_invoice' => '380',
+        'debit_note' => '384',
     ][$local] ?? null;
 }
 
 function firsUblPaymentCode(string $local): ?string
 {
+    if (preg_match('/^(?:[0-9]{1,3}|ZZZ)$/D', $local)) return $local;
     return [
-        'cash' => '10', 'credit_transfer' => '30',
+        'cash' => '10', 'cheque' => '20', 'card' => '48', 'credit_transfer' => '30',
         'direct_transfer' => '30', 'bank_transfer' => '30',
     ][$local] ?? null; // other codes must be populated from official resources
 }
@@ -73,7 +100,7 @@ function firsUblTaxCode(array $line): ?string
     $explicit = trim((string) ($line['tax_code'] ?? ''));
     // Local placeholder enum names are not automatically NRS codes.
     if ($explicit !== '' && !in_array(strtoupper($explicit), ['VAT_STANDARD', 'VAT_ZERO', 'VAT_EXEMPT', 'NON_TAXABLE'], true)) {
-        return $explicit;
+        return strtoupper($explicit);
     }
     return ($line['tax_treatment'] ?? '') === 'standard' ? 'STANDARD_VAT' : null;
 }
@@ -84,7 +111,7 @@ function firsUblPayload(array $local, array $context = []): array
     $credit = ($context['document_kind'] ?? 'invoice') === 'credit_note';
     $metadata = $local['firs_metadata'] ?? [];
     $total = $local['amounts'] ?? [];
-    $kind = strtoupper((string) ($metadata['transaction_type'] ?? 'b2b'));
+    $kind = strtoupper((string) ($metadata['transaction_type'] ?? '')); 
     $invoiceLines = [];
     $taxBuckets = [];
     $lineExtensionMinor = 0;
@@ -109,11 +136,11 @@ function firsUblPayload(array $local, array $context = []): array
         $itemType = (string) ($line['item_type'] ?? '');
         $code = firsUblOptional($line['classification_code'] ?? null);
         $lineData = [
-            'id' => (string) ($index + 1),
             'invoiced_quantity' => (float) ($line['quantity'] ?? '0'),
             'line_extension_amount' => firsUblNumber($extension),
             'discount_amount' => firsUblNumber($discount),
-            'discount_rate' => null,
+            'discount_rate' => $gross > 0 ? round($discount * 100 / $gross, 2) : 0.0,
+            'fee_rate' => 0.0,
             'fee_amount' => 0.0,
             'item' => [
                 'name' => firsUblOptional($line['name'] ?? null),
@@ -124,14 +151,6 @@ function firsUblPayload(array $local, array $context = []): array
                 'price_amount' => firsUblNumber(firsUblMinor($line['unit_price'] ?? '0')),
                 'base_quantity' => 1,
                 'price_unit' => firsUblOptional($line['unit_code'] ?? null),
-            ],
-            'tax_total' => [
-                'tax_amount' => firsUblNumber($tax),
-                'tax_subtotal' => [[
-                    'taxable_amount' => firsUblNumber($taxable),
-                    'tax_amount' => firsUblNumber($tax),
-                    'tax_category' => ['id' => $taxCode, 'percent' => (float) $percent],
-                ]],
             ],
         ];
         // Classification is deliberately absent if its official source/type is unknown.
@@ -161,14 +180,18 @@ function firsUblPayload(array $local, array $context = []): array
         'irn' => firsUblOptional($context['irn'] ?? null),
         'issue_date' => firsUblOptional($local['issue_date'] ?? null),
         'due_date' => firsUblOptional($local['due_date'] ?? null),
+        'issue_time' => firsUblOptional($local['issue_time'] ?? null),
+        'tax_point_date' => firsUblOptional($local['tax_point_date'] ?? null),
+        'actual_delivery_date' => firsUblOptional($local['actual_delivery_date'] ?? null),
+        'payment_terms_note' => firsUblOptional($local['payment_terms_note'] ?? null),
         'invoice_type_code' => firsUblInvoiceType((string) ($metadata['invoice_type_code'] ?? ''), $credit),
         'invoice_kind' => $kind,
         'payment_status' => match ((string) ($local['payment']['payment_status'] ?? 'unpaid')) {
             'paid' => 'PAID', 'partially_paid' => 'PARTIAL', default => 'PENDING',
         },
         'note' => firsUblOptional($local['note'] ?? null),
-        'document_currency_code' => strtoupper((string) ($local['currency_code'] ?? 'NGN')),
-        'tax_currency_code' => strtoupper((string) ($local['currency_code'] ?? 'NGN')),
+        'document_currency_code' => strtoupper((string) ($local['currency_code'] ?? '')),
+        'tax_currency_code' => strtoupper((string) ($local['tax_currency_code'] ?? $local['currency_code'] ?? '')),
         'buyer_reference' => firsUblOptional($local['buyer_reference'] ?? null),
         'order_reference' => firsUblOptional($local['order_reference'] ?? null),
         'accounting_supplier_party' => firsUblParty($local['supplier'] ?? []),
@@ -193,15 +216,25 @@ function firsUblPayload(array $local, array $context = []): array
         ],
         'invoice_line' => $invoiceLines,
     ];
-    if ($credit) {
-        // A credit note should reference the original *NRS* IRN, never fabricate one.
+    if ($credit && !isset($local['payment']['payment_status'])) unset($result['payment_status']);
+    if ($credit || ($result['invoice_type_code'] ?? '') === '384') {
+        // A credit/debit note should reference the original *NRS* IRN, never fabricate one.
         $reference = firsUblOptional($context['source_irn'] ?? null);
         $result['billing_reference'] = $reference === null ? [] : [[
             'irn' => $reference,
             'issue_date' => firsUblOptional($context['source_issue_date'] ?? null),
         ]];
     }
-    return $result;
+    foreach (['payee_party','bill_party','ship_party','tax_representative_party'] as $party) {
+        if (isset($local[$party]) && is_array($local[$party])) $result[$party] = firsUblParty($local[$party]);
+    }
+    foreach (['accounting_cost','invoice_delivery_period','dispatch_document_reference','receipt_document_reference','originator_document_reference','contract_document_reference','additional_document_reference'] as $field) {
+        if (isset($local[$field])) $result[$field] = $local[$field];
+    }
+    if (!$credit && isset($local['billing_reference'])) $result['billing_reference'] = $local['billing_reference'];
+    // For simplified invoices a buyer is optional only if no buyer object is supplied.
+    if ($kind === 'B2C' && empty($local['buyer'])) unset($result['accounting_customer_party']);
+    return firsUblPrune($result);
 }
 
 /**
@@ -212,123 +245,144 @@ function firsUblValidate(array $ubl, array $local = []): array
 {
     $errors = [];
     $warnings = [];
-    $add = static function (array &$to, string $field, string $message, string $code = 'required'): void {
-        $to[] = ['field' => $field, 'code' => $code, 'message' => $message];
+    $add = static function (string $field, string $message, string $code = 'required') use (&$errors): void {
+        $errors[] = compact('field', 'message', 'code');
     };
-    foreach (['business_id', 'irn', 'issue_date', 'invoice_type_code', 'invoice_kind', 'document_currency_code', 'tax_currency_code'] as $key) {
-        if (!is_string($ubl[$key] ?? null) || trim($ubl[$key]) === '') {
-            $add($errors, $key, $key === 'business_id' ? 'Configure the business ID supplied by NRS after enablement.' : ($key === 'irn' ? 'An official service ID and valid IRN are required before NRS submission.' : "Provide {$key}."));
+    $required = static function (array $row, array $fields, string $path, string $screen) use ($add): void {
+        foreach ($fields as $field) {
+            if (!array_key_exists($field, $row) || $row[$field] === null || $row[$field] === '' || $row[$field] === [])
+                $add($path . $field, "Provide {$field} in {$screen}.");
         }
-    }
-    if (($ubl['business_id'] ?? null) !== null && !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', (string) $ubl['business_id'])) {
-        $add($errors, 'business_id', 'Business ID must be an NRS-issued UUID.', 'format');
-    }
-    if (!empty($ubl['irn']) && !preg_match('/^[A-Za-z0-9]+-[A-Za-z0-9]{8}-\d{8}$/', (string) $ubl['irn'])) {
-        $add($errors, 'irn', 'Use the NRS IRN format: INVOICE-SERVICEID-YYYYMMDD.', 'format');
-    }
-    $date = (string) ($ubl['issue_date'] ?? '');
-    if ($date !== '' && (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || date('Y-m-d', strtotime($date)) !== $date)) {
-        $add($errors, 'issue_date', 'Use a valid YYYY-MM-DD date.', 'format');
-    }
-    if (!in_array($ubl['invoice_kind'] ?? null, ['B2B', 'B2C', 'B2G', 'G2B'], true)) {
-        $add($errors, 'invoice_kind', 'Invoice kind must use an NRS-supported B2B/B2C/B2G/G2B value.', 'enum');
-    }
-    if (!empty($ubl['invoice_type_code']) && !preg_match('/^\d{3}$/', (string) $ubl['invoice_type_code'])) {
-        $add($errors, 'invoice_type_code', 'Use an official three-digit invoice type code.', 'format');
-    }
-    foreach (['document_currency_code', 'tax_currency_code'] as $key) {
-        if (!preg_match('/^[A-Z]{3}$/', (string) ($ubl[$key] ?? ''))) $add($errors, $key, 'Use an ISO 4217 three-letter currency.', 'format');
-    }
-    foreach (['accounting_supplier_party', 'accounting_customer_party'] as $key) {
+    };
+    $noNull = static function (array $row, string $path = '') use (&$noNull, $add): void {
+        foreach ($row as $key => $value) {
+            if ($value === null) $add($path . $key, 'Null is not allowed; omit unavailable optional fields.', 'type');
+            elseif (is_array($value)) $noNull($value, $path . $key . '.');
+        }
+    };
+    $noNull($ubl);
+    $required($ubl, ['business_id','irn','issue_date','invoice_type_code','invoice_kind','document_currency_code','tax_currency_code','accounting_supplier_party','tax_total','legal_monetary_total','invoice_line'], '', 'invoice and organisation NRS settings');
+    if (!empty($ubl['business_id']) && !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iD', (string) $ubl['business_id'])) $add('business_id', 'Configure the NRS-issued Business ID in organisation compliance settings.', 'format');
+    if (!empty($ubl['irn']) && (!preg_match('/^[A-Za-z0-9]{1,60}-[A-Za-z0-9]{8}-[0-9]{8}$/D', (string) $ubl['irn']) || substr((string) $ubl['irn'], -8) !== str_replace('-', '', (string) ($ubl['issue_date'] ?? '')))) $add('irn', 'Use the issued invoice number, NRS service ID and matching issue date.', 'format');
+    $checkDate = static function (mixed $value, string $field) use ($add): void {
+        $date = is_string($value) ? DateTimeImmutable::createFromFormat('!Y-m-d', $value) : false;
+        if (!$date || $date->format('Y-m-d') !== $value) $add($field, 'Use a valid YYYY-MM-DD date.', 'format');
+    };
+    foreach (['issue_date','due_date','tax_point_date','actual_delivery_date'] as $field) if (isset($ubl[$field])) $checkDate($ubl[$field], $field);
+    if (isset($ubl['issue_time']) && !preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$/D', (string) $ubl['issue_time'])) $add('issue_time', 'Use HH:MM:SS.', 'format');
+    if (!in_array($ubl['invoice_kind'] ?? null, ['B2B','B2C','B2G','G2B'], true)) $add('invoice_kind', 'Select a supported transaction kind in invoice compliance details.', 'enum');
+    if (!empty($ubl['invoice_type_code']) && !preg_match('/^\d{3}$/D', (string) $ubl['invoice_type_code'])) $add('invoice_type_code', 'Select an official three-digit invoice type.', 'format');
+    if (isset($ubl['payment_status']) && !in_array($ubl['payment_status'], ['PENDING','PAID','PARTIAL','REJECTED'], true)) $add('payment_status', 'Unrecognised payment status.', 'enum');
+    foreach (['document_currency_code','tax_currency_code'] as $field) if (!preg_match('/^[A-Z]{3}$/D', (string) ($ubl[$field] ?? ''))) $add($field, 'Select a three-letter currency code.', 'format');
+    foreach (['accounting_supplier_party','accounting_customer_party','payee_party','bill_party','ship_party','tax_representative_party'] as $key) {
+        $screen = $key === 'accounting_supplier_party' ? 'Organisation settings → NRS/compliance and business profile' : 'Customers → NRS/compliance (original invoice snapshot)';
+        if ($key === 'accounting_customer_party' && !isset($ubl[$key]) && ($ubl['invoice_kind'] ?? '') === 'B2C') continue;
+        if (!in_array($key, ['accounting_supplier_party','accounting_customer_party'], true) && !isset($ubl[$key])) continue;
         $party = $ubl[$key] ?? [];
-        if (!is_array($party)) { $add($errors, $key, 'Party must be an object.', 'type'); continue; }
-        foreach (['party_name', 'tin', 'email'] as $field) {
-            // B2C buyers may not have a tax ID or email; keep a warning for review.
-            if ($key === 'accounting_customer_party' && ($ubl['invoice_kind'] ?? '') === 'B2C' && $field !== 'party_name') {
-                if (empty($party[$field])) $add($warnings, "$key.$field", 'Confirm simplified-invoice requirements against the current NRS sandbox schema.');
-                continue;
-            }
-            if (empty($party[$field])) $add($errors, "$key.$field", "Set {$field} in the organisation/customer profile.");
-        }
-        if (!empty($party['email']) && !filter_var($party['email'], FILTER_VALIDATE_EMAIL)) $add($errors, "$key.email", 'Enter a valid email.', 'format');
+        if (!is_array($party)) { $add($key, 'Party must be an object.', 'type'); continue; }
+        $required($party, ['party_name','tin','email','postal_address'], "$key.", $screen);
+        if (isset($party['tin']) && (!is_string($party['tin']) || !preg_match('/^[A-Za-z0-9-]{4,50}$/D', $party['tin']))) $add("$key.tin", 'Enter the NRS-recognised Tax ID (TIN wire field); exact identifier validity is checked remotely.', 'format');
+        if (isset($party['email']) && !filter_var($party['email'], FILTER_VALIDATE_EMAIL)) $add("$key.email", "Enter a valid email in {$screen}.", 'format');
+        if (isset($party['telephone']) && !preg_match('/^\+[1-9][0-9]{6,14}$/D', (string) $party['telephone'])) $add("$key.telephone", "Enter an international telephone number in {$screen}.", 'format');
         $address = $party['postal_address'] ?? [];
-        foreach (['street_name','city_name','postal_zone','lga','state','country'] as $field) {
-            if (empty($address[$field])) $add($errors, "$key.postal_address.$field", 'Add the official address value/code to the organisation or customer profile.');
-        }
-        if (!empty($address['country']) && !preg_match('/^[A-Z]{2}$/', (string) $address['country'])) {
-            $add($errors, "$key.postal_address.country", 'Use an ISO 3166 alpha-2 country code.', 'format');
-        }
+        if (!is_array($address)) { $add("$key.postal_address", 'Address must be an object.', 'type'); continue; }
+        $required($address, ['street_name','city_name','postal_zone','lga','state','country'], "$key.postal_address.", $screen);
+        if (isset($address['state'],$address['lga']) && (!is_string($address['state']) || !is_string($address['lga']) || !str_starts_with($address['lga'], $address['state'].'-'))) $add("$key.postal_address.lga", 'LGA must belong to the selected state.', 'format');
+        if (isset($address['country']) && !preg_match('/^[A-Z]{2}$/D', (string) $address['country'])) $add("$key.postal_address.country", 'Use an ISO alpha-2 country code.', 'format');
     }
-    $payment = $ubl['payment_means'] ?? [];
-    if (!is_array($payment) || count($payment) === 0) {
-        $add($warnings, 'payment_means', 'Set an NRS payment-means code from the official resource catalogue.');
+    if (!empty($ubl['accounting_supplier_party']['tin']) && isset($ubl['accounting_customer_party']['tin']) && strcasecmp($ubl['accounting_supplier_party']['tin'], $ubl['accounting_customer_party']['tin']) === 0) $add('accounting_customer_party.tin', 'Supplier and buyer identifiers must be distinct for the supported invoice flows.', 'identity');
+    foreach ($ubl['payment_means'] ?? [] as $i => $means) {
+        $required($means, ['payment_means_code'], "payment_means.$i.", 'invoice payment details');
+        if (isset($means['payment_due_date'])) $checkDate($means['payment_due_date'], "payment_means.$i.payment_due_date");
     }
+    $money = static function (mixed $value, string $field) use ($add): int {
+        if (!is_int($value) && !is_float($value)) { $add($field, 'Provide a numeric monetary value.', 'type'); return 0; }
+        try { $minor = firsUblMinor($value); }
+        catch (Throwable $e) { $add($field, 'Use at most two decimal places.', 'format'); return 0; }
+        if ($minor < 0) $add($field, 'Use a non-negative monetary value.', 'format');
+        return $minor;
+    };
     $lines = $ubl['invoice_line'] ?? [];
-    if (!is_array($lines) || count($lines) === 0) $add($errors, 'invoice_line', 'Add at least one invoice line.');
+    if (!is_array($lines) || !array_is_list($lines) || !$lines) { $add('invoice_line', 'Add at least one invoice line.', 'type'); $lines = []; }
     $lineSum = 0;
-    $taxLineSum = 0;
-    foreach ((is_array($lines) ? $lines : []) as $index => $line) {
-        $path = 'invoice_line.' . $index;
-        if (empty($line['item']['name'])) $add($errors, "$path.item.name", 'Add an item name.');
-        if ((float) ($line['invoiced_quantity'] ?? 0) <= 0) $add($errors, "$path.invoiced_quantity", 'Quantity must be greater than zero.');
-        if (empty($line['price']['price_unit'])) $add($errors, "$path.price.price_unit", 'Map the UoM to the NRS invoice-quantity-codes resource.');
-        if (array_key_exists('hsn_code', $line)) {
-            foreach (['hsn_code','product_category'] as $field) if (empty($line[$field])) $add($errors, "$path.$field", 'Provide the official goods classification value.');
-        } elseif (array_key_exists('isic_code', $line)) {
-            foreach (['isic_code','service_category'] as $field) if (empty($line[$field])) $add($errors, "$path.$field", 'Provide the official service classification value.');
-        } else {
-            $add($errors, "$path.classification", 'Set goods or service type and official classification codes.');
-        }
-        $taxBuckets = $line['tax_total']['tax_subtotal'] ?? [];
-        foreach ($taxBuckets as $bucket) {
-            if (empty($bucket['tax_category']['id'])) $add($errors, "$path.tax_total.tax_subtotal.tax_category.id", 'Configure official NRS tax-category code.');
-        }
-        try {
-            $lineSum += firsUblMinor($line['line_extension_amount'] ?? 0);
-            $taxLineSum += firsUblMinor($line['tax_total']['tax_amount'] ?? 0);
-        } catch (Throwable $e) { $add($errors, $path, 'Line amounts must be two-decimal monetary numbers.', 'format'); }
+    foreach ($lines as $i => $line) {
+        $path = "invoice_line.$i";
+        $required($line, ['invoiced_quantity','line_extension_amount','item','price'], "$path.", 'invoice lines');
+        $item = $line['item'] ?? [];
+        $price = $line['price'] ?? [];
+        $required($item, ['name','description'], "$path.item.", 'Catalogue item details');
+        $required($price, ['price_amount','base_quantity','price_unit'], "$path.price.", 'Catalogue item unit and invoice price');
+        $goods = isset($line['hsn_code']) || isset($line['product_category']);
+        $service = isset($line['isic_code']) || isset($line['service_category']);
+        if ($goods === $service) $add("$path.classification", 'Select exactly one goods or services classification in Catalogue.');
+        elseif ($goods) $required($line, ['hsn_code','product_category'], "$path.", 'Catalogue classification and synced HS resource');
+        else $required($line, ['isic_code','service_category'], "$path.", 'Catalogue classification and synced services resource');
+        $q = $line['invoiced_quantity'] ?? 0;
+        $base = $price['base_quantity'] ?? 0;
+        if ((!is_int($q) && !is_float($q)) || $q <= 0) $add("$path.invoiced_quantity", 'Quantity must be positive.', 'type');
+        if ((!is_int($base) && !is_float($base)) || $base <= 0) $add("$path.price.base_quantity", 'Base quantity must be positive.', 'type');
+        $unit = $money($price['price_amount'] ?? null, "$path.price.price_amount");
+        $ext = $money($line['line_extension_amount'] ?? null, "$path.line_extension_amount");
+        $disc = $money($line['discount_amount'] ?? 0, "$path.discount_amount");
+        $fee = $money($line['fee_amount'] ?? 0, "$path.fee_amount");
+        if (is_numeric($q) && is_numeric($base) && $base > 0 && (int) round($unit * $q / $base) - $disc + $fee !== $ext) $add("$path.line_extension_amount", 'Quantity × unit price less discount plus fee does not reconcile.', 'reconciliation');
+        $lineSum += $ext;
     }
-    $monetary = $ubl['legal_monetary_total'] ?? [];
-    try {
-        $extension = firsUblMinor($monetary['line_extension_amount'] ?? 0);
-        $exclusive = firsUblMinor($monetary['tax_exclusive_amount'] ?? 0);
-        $inclusive = firsUblMinor($monetary['tax_inclusive_amount'] ?? 0);
-        $payable = firsUblMinor($monetary['payable_amount'] ?? 0);
-        $tax = firsUblMinor($ubl['tax_total'][0]['tax_amount'] ?? 0);
-        $discount = 0;
-        foreach ($ubl['allowance_charge'] ?? [] as $allowance) {
-            $value = firsUblMinor($allowance['amount'] ?? 0);
-            $discount += empty($allowance['charge_indicator']) ? $value : -$value;
-        }
-        if ($extension !== $lineSum) $add($errors, 'legal_monetary_total.line_extension_amount', 'Line extensions do not reconcile to the invoice header (kobo precision).', 'reconciliation');
-        if ($exclusive !== $extension - $discount) $add($errors, 'legal_monetary_total.tax_exclusive_amount', 'Tax-exclusive amount must equal line extensions less header discounts.', 'reconciliation');
-        if ($inclusive !== $exclusive + $tax || $payable !== $inclusive) $add($errors, 'legal_monetary_total.payable_amount', 'Payable, tax and net amounts do not reconcile.', 'reconciliation');
-        if ($tax !== $taxLineSum) $add($errors, 'tax_total.0.tax_amount', 'Total tax differs from the sum of line taxes.', 'reconciliation');
-        $subtotals = $ubl['tax_total'][0]['tax_subtotal'] ?? [];
+    $discount = 0;
+    foreach ($ubl['allowance_charge'] ?? [] as $i => $allowance) {
+        $required($allowance, ['charge_indicator','amount'], "allowance_charge.$i.", 'invoice discounts/charges');
+        if (!is_bool($allowance['charge_indicator'] ?? null)) $add("allowance_charge.$i.charge_indicator", 'Use a boolean charge indicator.', 'type');
+        $value = $money($allowance['amount'] ?? null, "allowance_charge.$i.amount");
+        $discount += !empty($allowance['charge_indicator']) ? -$value : $value;
+    }
+    $tax = 0; $taxable = 0; $buckets = [];
+    foreach ($ubl['tax_total'] ?? [] as $i => $group) {
+        $required($group, ['tax_amount','tax_subtotal'], "tax_total.$i.", 'invoice tax settings');
+        $groupTax = $money($group['tax_amount'] ?? null, "tax_total.$i.tax_amount");
         $subtotalTax = 0;
-        foreach ($subtotals as $idx => $row) {
-            $subtotalTax += firsUblMinor($row['tax_amount'] ?? 0);
-            if (empty($row['tax_category']['id'])) $add($errors, "tax_total.0.tax_subtotal.$idx.tax_category.id", 'Supply an official NRS tax category code.');
+        foreach ($group['tax_subtotal'] ?? [] as $j => $row) {
+            $path = "tax_total.$i.tax_subtotal.$j";
+            $required($row, ['taxable_amount','tax_amount','tax_category'], "$path.", 'invoice tax settings');
+            $category = $row['tax_category'] ?? [];
+            $required($category, ['id','percent'], "$path.tax_category.", 'Catalogue tax category / rate');
+            $percent = $category['percent'] ?? null;
+            if ((!is_int($percent) && !is_float($percent)) || $percent < 0 || $percent > 100) $add("$path.tax_category.percent", 'Use a numeric tax percentage from 0 to 100.', 'type');
+            $t = $money($row['tax_amount'] ?? null, "$path.tax_amount");
+            $net = $money($row['taxable_amount'] ?? null, "$path.taxable_amount");
+            $subtotalTax += $t; $taxable += $net;
+            $bucketKey = strtoupper((string) ($category['id'] ?? '')) . ':' . number_format((float) $percent, 4, '.', '');
+            $buckets[$bucketKey] = [($buckets[$bucketKey][0] ?? 0) + $net, ($buckets[$bucketKey][1] ?? 0) + $t];
         }
-        if ($subtotalTax !== $tax) $add($errors, 'tax_total.0.tax_subtotal', 'Category tax totals must sum to header tax.', 'reconciliation');
-        if ($local) {
-            $expectedExtension = firsUblMinor($local['amounts']['subtotal_amount'] ?? 0) - firsUblMinor($local['amounts']['line_discount_amount'] ?? 0);
-            if ($expectedExtension !== $extension) $add($errors, 'legal_monetary_total.line_extension_amount', 'Subtotal less line discounts differs from line extensions.', 'reconciliation');
-            if (firsUblMinor($local['amounts']['invoice_discount_amount'] ?? 0) !== $discount) $add($errors, 'allowance_charge', 'Header discount differs from persisted DigitalInvoice invoice discount.', 'reconciliation');
-            if (firsUblMinor($local['amounts']['total_amount'] ?? 0) !== $payable) $add($errors, 'legal_monetary_total.payable_amount', 'Mismatch with persisted DigitalInvoice total.', 'reconciliation');
-            if (firsUblMinor($local['amounts']['net_amount'] ?? 0) !== $exclusive) $add($errors, 'legal_monetary_total.tax_exclusive_amount', 'Mismatch with persisted DigitalInvoice net.', 'reconciliation');
-        }
-    } catch (Throwable $error) {
-        $add($errors, 'legal_monetary_total', 'Monetary fields must be valid amounts with two decimal places.', 'format');
+        if ($groupTax !== $subtotalTax) $add("tax_total.$i.tax_amount", 'Tax subtotals must sum to header tax.', 'reconciliation');
+        $tax += $groupTax;
     }
-    if (($ubl['invoice_type_code'] ?? '') === '381' && empty($ubl['billing_reference'])) {
-        $add($errors, 'billing_reference', 'Credit note must reference an NRS-issued IRN for its original invoice.');
+    $m = $ubl['legal_monetary_total'] ?? [];
+    $required($m, ['line_extension_amount','tax_exclusive_amount','tax_inclusive_amount','payable_amount'], 'legal_monetary_total.', 'invoice totals');
+    $extension = $money($m['line_extension_amount'] ?? null, 'legal_monetary_total.line_extension_amount');
+    $exclusive = $money($m['tax_exclusive_amount'] ?? null, 'legal_monetary_total.tax_exclusive_amount');
+    $inclusive = $money($m['tax_inclusive_amount'] ?? null, 'legal_monetary_total.tax_inclusive_amount');
+    $payable = $money($m['payable_amount'] ?? null, 'legal_monetary_total.payable_amount');
+    if ($extension !== $lineSum || $exclusive !== $extension - $discount || $taxable !== $exclusive || $inclusive !== $exclusive + $tax || $payable !== $inclusive) $add('legal_monetary_total', 'Line extensions, allowances, taxable totals, VAT and payable amount must reconcile.', 'reconciliation');
+    if ($local) {
+        try {
+            $expected = [];
+            foreach ($local['items'] ?? [] as $i => $line) {
+                $required($line, ['quantity','unit_price','gross_amount','discount_amount','taxable_amount','tax_amount','tax_rate_percent'], "invoice_line.$i.", 'persisted invoice line');
+                $key = strtoupper((string) firsUblTaxCode($line)) . ':' . number_format((float) ($line['tax_rate_percent'] ?? 0), 4, '.', '');
+                $expected[$key] = [($expected[$key][0] ?? 0) + firsUblMinor($line['taxable_amount'] ?? 0), ($expected[$key][1] ?? 0) + firsUblMinor($line['tax_amount'] ?? 0)];
+            }
+            ksort($expected); ksort($buckets);
+            if ($expected !== $buckets) $add('tax_total', 'Tax buckets differ from frozen line tax data.', 'reconciliation');
+            $amounts = $local['amounts'] ?? [];
+            $required($amounts, ['subtotal_amount','line_discount_amount','invoice_discount_amount','net_amount','tax_amount','total_amount'], 'legal_monetary_total.', 'persisted invoice totals');
+            if (firsUblMinor($amounts['subtotal_amount'] ?? 0) - firsUblMinor($amounts['line_discount_amount'] ?? 0) !== $extension || firsUblMinor($amounts['invoice_discount_amount'] ?? 0) !== $discount || firsUblMinor($amounts['net_amount'] ?? 0) !== $exclusive || firsUblMinor($amounts['tax_amount'] ?? 0) !== $tax || firsUblMinor($amounts['total_amount'] ?? 0) !== $payable) $add('legal_monetary_total', 'Totals differ from the persisted invoice.', 'reconciliation');
+        } catch (Throwable $e) { $add('legal_monetary_total', 'Invalid persisted amount.', 'format'); }
     }
-    return [
-        'schema_version' => 'nrs-ubl-json-v1.1-local-2026-11',
-        'schema_valid' => count($errors) === 0,
-        'errors' => $errors,
-        'warnings' => $warnings,
-        'note' => 'Offline checks only; not an NRS validation or clearance response.',
-    ];
+    if (in_array(($ubl['invoice_type_code'] ?? ''), ['380','384'], true) && empty($ubl['billing_reference'])) $add('billing_reference', 'Credit/debit note requires the original invoice NRS IRN and issue date.');
+    foreach ($ubl['billing_reference'] ?? [] as $i => $reference) {
+        $required($reference, ['irn','issue_date'], "billing_reference.$i.", 'original signed invoice');
+        if (isset($reference['issue_date'])) $checkDate($reference['issue_date'], "billing_reference.$i.issue_date");
+        if (isset($reference['irn']) && (!preg_match('/^[A-Za-z0-9]+-[A-Za-z0-9]{8}-[0-9]{8}$/D', $reference['irn']) || substr($reference['irn'], -8) !== str_replace('-', '', $reference['issue_date'] ?? ''))) $add("billing_reference.$i.irn", 'Original NRS IRN must match its issue date.', 'format');
+    }
+    return ['schema_version' => 'nrs-ubl-json-v1.1-local-2026-12', 'schema_valid' => !$errors, 'errors' => $errors, 'warnings' => $warnings, 'note' => 'Offline checks only; not an NRS validation or clearance response.'];
 }

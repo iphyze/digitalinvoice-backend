@@ -17,6 +17,7 @@ function rateLimitSetting(string $key, int $default, int $min, int $max): int
 /** Returns an IP-level bucket for every registered route, before authentication. */
 function apiIpRatePolicy(string $path): array
 {
+    if (str_starts_with($path,'/nrs/webhook/')) return ['nrs-app-webhook-ip', rateLimitSetting('RATE_LIMIT_NRS_APP_PER_MINUTE',120,30,10000)];
     if ($path === '/webhooks/paystack') return ['paystack-ip', rateLimitSetting('RATE_LIMIT_PAYSTACK_PER_MINUTE', 1200, 300, 100000)];
     if (in_array($path, ['/auth/login', '/auth/register', '/auth/forgot-password', '/auth/reset-password', '/auth/mfa/verify', '/auth/google', '/auth/refresh', '/auth/verify-email', '/auth/resend-verification'], true)) {
         return ['auth-ip', 20];

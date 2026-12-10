@@ -1,28 +1,155 @@
-NRS field,DigitalInvoice source,DB column,Required,Notes
-business_id,org NRS Business ID,organization_compliance_profiles.nrs_business_id,Yes,NRS-issued only; never fabricate
-irn,Invoice NRS IRN,invoices.nrs_invoice_identifier / future credit-note identifier,Yes,NRS service ID needed; no auto-generation in Step 2
-issue_date,Document date,invoices.invoice_date / credit_notes.credit_note_date,Yes,YYYY-MM-DD
-due_date,Invoice due date,invoices.due_date,Optional,Credit note uses credit note date
-invoice_type_code,Local invoice type,invoices.firs_invoice_type_code or credit_notes (381),Yes,"380 invoice, 381 credit; other types require official code map"
-invoice_kind,Transaction type,invoices.firs_transaction_type,Yes,"B2B,B2C; B2G/G2B future"
-document_currency_code,Currency,invoices.currency / credit_notes.currency,Yes,ISO 4217
-accounting_supplier_party.party_name,Company name,organizations.name/trading_name,Yes,
-accounting_supplier_party.tin,Supplier TIN,organizations.tax_identification_number,Yes,
-accounting_supplier_party.email,Business email,organizations.business_email,Yes,
-accounting_supplier_party.postal_address.*,Supplier address,organizations.address_line_1/city/country + organization_compliance_profiles.nrs_*,Yes,"NRS state/LGA codes, postal zone"
-accounting_customer_party.party_name,Buyer snapshot,invoices.customer_name_snapshot / credit_notes.customer_name_snapshot,Yes,
-accounting_customer_party.tin,Buyer tax ID,invoices.customer_tin_snapshot / credit_notes.customer_tin_snapshot,Conditional,B2C missing ID triggers warning; confirm sandbox rule
-accounting_customer_party.email,Buyer email,invoices.customer_email_snapshot / credit_notes.customer_email_snapshot,Conditional,
-accounting_customer_party.postal_address.*,Buyer address,invoices.customer_address_snapshot + customers.city/nrs_postal_zone/nrs_state_code/nrs_lga_code,Yes,Codes currently reference live customer data; later snapshot at issuance
-payment_means[].payment_means_code,Selected payment means,invoices.firs_payment_means_code,Optional,Only verified mapping provided; others require resource sync
-allowance_charge[].amount,Invoice-level discount,invoices.invoice_discount_amount / credit_notes.invoice_discount_amount,If discount,Negative allowance via charge_indicator:false
-tax_total[].tax_subtotal,Tax aggregation,invoice_items.taxable_amount/tax_amount/tax_rate_percent / credit_note_items equivalents,Yes,Aggregated by code and percent; exact kobo sums
-legal_monetary_total.line_extension_amount,Line extensions before header discount,invoice_items.gross_amount - line_discount_amount,Yes,
-legal_monetary_total.tax_exclusive_amount,Net total,invoices.net_amount / credit_notes.net_amount,Yes,
-legal_monetary_total.tax_inclusive_amount,Gross payable,invoices.total_amount / credit_notes.total_amount,Yes,
-invoice_line[].invoiced_quantity,Quantity,invoice_items.quantity / credit_note_items.quantity,Yes,
-invoice_line[].item,Item details,invoice_items.item_name_snapshot/item_description_snapshot/item_code_snapshot,Yes,
-invoice_line[].price,Unit price and UOM,invoice_items.unit_price/firs_unit_code_snapshot,Yes,UOM must match new NRS resource
-invoice_line[].hsn_code,Goods classification,invoice_items.nrs_item_classification_snapshot,Goods,Need official code mapping and product category in Step3
-invoice_line[].isic_code,Service classification,invoice_items.nrs_item_classification_snapshot,Service,Need official code mapping and service category in Step3
-billing_reference[].irn,Original invoice NRS IRN,invoices.nrs_invoice_identifier,Credit note,No invented references
+NRS field path,Mandatory (NRS),Condition / implementation rule,Type/format,Allowed values or resource endpoint,DigitalInvoice source (screen/field),Database column / derivation,Example value
+business_id,Y,,string / uuid,,Organisation NRS profile,organization_compliance_profiles.nrs_business_id,6389237e-4f6e-4371-aece-aea5d2536df3
+irn,Y,,string,^[A-Za-z0-9]+-[A-Za-z0-9]{8}-[0-9]{8}$,Existing invoice IRN / generated IRN,invoices.nrs_invoice_identifier; organization_compliance_profiles.nrs_service_id + invoice_number + invoice_date,DI20261211-A7F4C2D9-20261201
+issue_date,Y,,string / date,,Document date,invoices.invoice_date / credit_notes.credit_note_date,2026-12-01
+due_date,N,Optional,string / date,,Due date,invoices.due_date / credit_notes.credit_note_date,2026-12-31
+issue_time,N,Optional,string,^(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$,Optional adapter input (no persisted time currently wired),Not mapped,09:30:00
+tax_point_date,N,Optional,string / date,,Optional adapter input,Not mapped,2026-12-01
+actual_delivery_date,N,Optional,string / date,,Optional adapter input,Not mapped,2026-12-01
+payment_terms_note,N,Optional,string,,Optional adapter input,Not mapped,Payment due by the stated due date.
+invoice_type_code,Y,,string,/api/v1/invoice/resources/invoice-types,Invoice compliance type,invoices.firs_invoice_type_code; credit note = 380,381
+invoice_kind,Y,,string,"B2B, B2C, B2G, G2B",Transaction type,invoices.firs_transaction_type,B2B
+payment_status,N,Optional,string,"PENDING, PAID, PARTIAL, REJECTED",Payment status,invoices.payment_status (credit note inherits source; review in Batch 2),PENDING
+note,N,Optional,string,,Notes / credit reason,invoices.notes / credit_notes.reason,Supply under agreed terms; values in Nigerian naira.
+document_currency_code,Y,,string,/api/v1/invoice/resources/currencies,Document currency,invoices.currency,NGN
+tax_currency_code,Y,,string,/api/v1/invoice/resources/currencies,Same as document currency in current persisted model,invoices.currency,NGN
+buyer_reference,N,Optional,string,,Invoice reference,invoices.reference,PROC-2026-0489
+order_reference,N,Optional,string,,Purchase order,invoices.purchase_order_number,PO-2026-0489
+accounting_supplier_party,Y,,object,,Structured grouping,See child fields,"{""party_name"":""Aldercrest Agro-Industrial Trading Limited"",""tin"":""76348219-0001"",""email"":""accounts@aldercrest.example.com"",""telephone"":""+2348025550148"",""business_description"":""Livestock, food and specialist industrial supplies; contract cultivation"",""postal_address"":{""street_name"":""24 Cedar Trade Avenue"",""city_name"":""Aba"",""postal_zone"":""450102"",""lga"":""NG-AB-ANO"",""state"":""NG-AB"",""country"":""NG""}}"
+accounting_supplier_party.party_name,Y,,string,,Organisation profile,organizations.name / trading_name,Aldercrest Agro-Industrial Trading Limited
+accounting_supplier_party.tin,Y,,string,"^[A-Za-z0-9-]{4,50}$",Organisation profile,organizations.tax_identification_number,76348219-0001
+accounting_supplier_party.email,Y,,string / email,,Organisation profile,organizations.business_email,accounts@aldercrest.example.com
+accounting_supplier_party.telephone,N,Optional,string,"^\+[1-9][0-9]{6,14}$",Organisation profile,organizations.phone,+2348025550148
+accounting_supplier_party.business_description,N,Optional,string,,Organisation profile,organizations.industry,"Livestock, food and specialist industrial supplies; contract cultivation"
+accounting_supplier_party.postal_address,Y,,object,,Structured grouping,See child fields,"{""street_name"":""24 Cedar Trade Avenue"",""city_name"":""Aba"",""postal_zone"":""450102"",""lga"":""NG-AB-ANO"",""state"":""NG-AB"",""country"":""NG""}"
+accounting_supplier_party.postal_address.street_name,Y,,string,,Organisation profile,organizations.address_line_1,24 Cedar Trade Avenue
+accounting_supplier_party.postal_address.city_name,Y,,string,,Organisation profile,organizations.city,Aba
+accounting_supplier_party.postal_address.postal_zone,Y,,string,,Organisation NRS profile,organization_compliance_profiles.nrs_postal_zone,450102
+accounting_supplier_party.postal_address.country,Y,,string,/api/v1/invoice/resources/countries,Organisation profile,organizations.country,NG
+accounting_supplier_party.postal_address.state,Y,,string,/api/v1/invoice/resources/states,Organisation NRS profile,organization_compliance_profiles.nrs_state_code,NG-AB
+accounting_supplier_party.postal_address.lga,Y,,string,/api/v1/invoice/resources/lgas,Organisation NRS profile,organization_compliance_profiles.nrs_lga_code,NG-AB-ANO
+accounting_customer_party,Conditional,"DigitalInvoice requires buyer for B2B, B2G, G2B",object,,Structured grouping,See child fields,"{""party_name"":""Meridian Grove Procurement Limited"",""tin"":""83419572-0001"",""email"":""procurement@meridiangrove.example.com"",""telephone"":""+2348035550193"",""business_description"":""Agricultural and equestrian supplies procurement and distribution"",""postal_address"":{""street_name"":""18 Willow Commerce Road"",""city_name"":""Aba"",""postal_zone"":""450211"",""lga"":""NG-AB-ASO"",""state"":""NG-AB"",""country"":""NG""}}"
+accounting_customer_party.party_name,Conditional,Required when parent is supplied,string,,Customer snapshot at issuance,invoices.customer_name_snapshot; credit note uses source address and credit snapshot where present,Meridian Grove Procurement Limited
+accounting_customer_party.tin,Conditional,Required when parent is supplied,string,"^[A-Za-z0-9-]{4,50}$",Customer snapshot at issuance,invoices.customer_tin_snapshot; credit note uses source address and credit snapshot where present,83419572-0001
+accounting_customer_party.email,Conditional,Required when parent is supplied,string / email,,Customer snapshot at issuance,invoices.customer_email_snapshot; credit note uses source address and credit snapshot where present,procurement@meridiangrove.example.com
+accounting_customer_party.telephone,N,Optional,string,"^\+[1-9][0-9]{6,14}$",Customer snapshot at issuance,invoices.customer_phone_snapshot; credit note uses source address and credit snapshot where present,+2348035550193
+accounting_customer_party.business_description,N,Optional,string,,Optional adapter input,Not mapped,Agricultural and equestrian supplies procurement and distribution
+accounting_customer_party.postal_address,Conditional,Required when parent is supplied,object,,Structured grouping,See child fields,"{""street_name"":""18 Willow Commerce Road"",""city_name"":""Aba"",""postal_zone"":""450211"",""lga"":""NG-AB-ASO"",""state"":""NG-AB"",""country"":""NG""}"
+accounting_customer_party.postal_address.street_name,Conditional,Required when parent is supplied,string,,Customer snapshot at issuance,invoices.customer_address_snapshot; credit note uses source address and credit snapshot where present,18 Willow Commerce Road
+accounting_customer_party.postal_address.city_name,Conditional,Required when parent is supplied,string,,Customer snapshot at issuance,invoices.customer_city_snapshot; credit note uses source address and credit snapshot where present,Aba
+accounting_customer_party.postal_address.postal_zone,Conditional,Required when parent is supplied,string,,Customer snapshot at issuance,invoices.customer_nrs_postal_zone_snapshot; credit note uses source address and credit snapshot where present,450211
+accounting_customer_party.postal_address.country,Conditional,Required when parent is supplied,string,/api/v1/invoice/resources/countries,Customer snapshot at issuance,invoices.customer_country_snapshot; credit note uses source address and credit snapshot where present,NG
+accounting_customer_party.postal_address.state,Conditional,Required when parent is supplied,string,/api/v1/invoice/resources/states,Customer snapshot at issuance,invoices.customer_nrs_state_code_snapshot; credit note uses source address and credit snapshot where present,NG-AB
+accounting_customer_party.postal_address.lga,Conditional,Required when parent is supplied,string,/api/v1/invoice/resources/lgas,Customer snapshot at issuance,invoices.customer_nrs_lga_code_snapshot; credit note uses source address and credit snapshot where present,NG-AB-ASO
+payment_means[],N,Optional,array,,Structured grouping,See child fields,"[{""payment_means_code"":""30"",""payment_due_date"":""2026-12-31""}]"
+payment_means[].payment_means_code,Conditional,Required when parent is supplied,string,/api/v1/invoice/resources/payment_means,Payment means,invoices.firs_payment_means_code,30
+payment_means[].payment_due_date,N,,string / date,,Due date,invoices.due_date,2026-12-31
+allowance_charge[],N,Optional,array,,Structured grouping,See child fields,"[{""charge_indicator"":false,""amount"":20000}]"
+allowance_charge[].charge_indicator,Conditional,Required when parent is supplied,boolean,,Invoice discount (false),Derived,false
+allowance_charge[].amount,Conditional,Required when parent is supplied,number,,Invoice discount,invoices.invoice_discount_amount / credit_notes.invoice_discount_amount,20000
+tax_total[],Y,,array,,Structured grouping,See child fields,"[{""tax_amount"":60750,""tax_subtotal"":[{""taxable_amount"":810000,""tax_amount"":60750,""tax_category"":{""id"":""STANDARD_VAT"",""percent"":7.5}}]}]"
+tax_total[].tax_amount,Y,,number,,Tax total,invoices.tax_amount / credit_notes.tax_amount,60750
+tax_total[].tax_subtotal[],Y,,array,,Structured grouping,See child fields,"[{""taxable_amount"":810000,""tax_amount"":60750,""tax_category"":{""id"":""STANDARD_VAT"",""percent"":7.5}}]"
+tax_total[].tax_subtotal[].taxable_amount,Y,,number,,Frozen line taxable totals,invoice_items.taxable_amount / credit_note_items.taxable_amount,810000
+tax_total[].tax_subtotal[].tax_amount,Y,,number,,Frozen line tax totals,invoice_items.tax_amount / credit_note_items.tax_amount,60750
+tax_total[].tax_subtotal[].tax_category,Y,,object,,Structured grouping,See child fields,"{""id"":""STANDARD_VAT"",""percent"":7.5}"
+tax_total[].tax_subtotal[].tax_category.id,Y,,string,/api/v1/invoice/resources/tax-categories,"Frozen line category, checked against sync",invoice_items.firs_tax_category_code_snapshot / tax_code_snapshot,STANDARD_VAT
+tax_total[].tax_subtotal[].tax_category.percent,Y,,number,,Frozen line tax rate,invoice_items.tax_rate_percent / credit_note_items.tax_rate_percent,7.5
+legal_monetary_total,Y,,object,,Structured grouping,See child fields,"{""line_extension_amount"":830000,""tax_exclusive_amount"":810000,""tax_inclusive_amount"":870750,""payable_amount"":870750}"
+legal_monetary_total.line_extension_amount,Y,,number,,Sum gross less line discounts,invoice_items.gross_amount - line_discount_amount; credit_note_items equivalents,830000
+legal_monetary_total.tax_exclusive_amount,Y,,number,,Net total,invoices.net_amount / credit_notes.net_amount,810000
+legal_monetary_total.tax_inclusive_amount,Y,,number,,Total,invoices.total_amount / credit_notes.total_amount,870750
+legal_monetary_total.payable_amount,Y,,number,,"Document total, not outstanding balance",invoices.total_amount / credit_notes.total_amount,870750
+invoice_line[],Y,,array,,Structured grouping,See child fields,"[{""invoiced_quantity"":1,""line_extension_amount"":650000,""discount_amount"":0,""discount_rate"":0,""fee_rate"":0,""fee_amount"":0,""item"":{""name"":""Recreational riding horse"",""description"":""Adult trained riding horse, not for food or breeding"",""sellers_item_identification"":""HORSE""},""price"":{""price_amount"":650000,""base_quantity"":1,""price_unit"":""EA""},""hsn_code"":""0101.29"",""product_category"":""Horses; live, other than pure-bred breeding animals""},{""invoiced_quantity"":1,""line_extension_amount"":180000,""discount_amount"":0,""discount_rate"":0,""fee_rate"":0,""fee_amount"":0,""item"":{""name"":""Rice cultivation service"",""description"":""Contract crop cultivation per agreed work package"",""sellers_item_identification"":""RICE-SVC""},""price"":{""price_amount"":180000,""base_quantity"":1,""price_unit"":""EA""},""isic_code"":""0112"",""service_category"":""Growing of rice""}]"
+invoice_line[].hsn_code,Conditional,Goods line,string,/api/v1/invoice/resources/hs-codes,Invoice line / catalogue snapshot,invoice_items.nrs_item_classification_snapshot; credit note source snapshot or credit line,0101.29
+invoice_line[].product_category,Conditional,Goods line,string,/api/v1/invoice/resources/hs-codes,Derived or resource-enriched line,Authenticated HS list label,"Horses; live, other than pure-bred breeding animals"
+invoice_line[].isic_code,Conditional,Service line,string,/api/v1/invoice/resources/services-codes,Invoice line / catalogue snapshot,invoice_items.nrs_item_classification_snapshot; credit note source snapshot or credit line,0112
+invoice_line[].service_category,Conditional,Service line,string,/api/v1/invoice/resources/services-codes,Derived or resource-enriched line,Authenticated service list label,Growing of rice
+invoice_line[].invoiced_quantity,Y,,number,,Invoice line / catalogue snapshot,invoice_items.quantity; credit note source snapshot or credit line,1
+invoice_line[].line_extension_amount,Y,,number,,Derived or resource-enriched line,gross_amount minus line_discount_amount,650000
+invoice_line[].discount_amount,N,,number,,Invoice line / catalogue snapshot,invoice_items.line_discount_amount; credit note source snapshot or credit line,0
+invoice_line[].discount_rate,N,,number,,Derived or resource-enriched line,discount_amount / gross_amount × 100,0
+invoice_line[].fee_rate,N,,number,,Derived or resource-enriched line,0 (no current fee model),0
+invoice_line[].fee_amount,N,,number,,Derived or resource-enriched line,0 (no current fee model),0
+invoice_line[].item,Y,,object,,Structured grouping,See child fields,"{""name"":""Recreational riding horse"",""description"":""Adult trained riding horse, not for food or breeding"",""sellers_item_identification"":""HORSE""}"
+invoice_line[].item.name,Y,,string,,Invoice line / catalogue snapshot,invoice_items.item_name_snapshot; credit note source snapshot or credit line,Recreational riding horse
+invoice_line[].item.description,Y,,string,,Invoice line / catalogue snapshot,invoice_items.item_description_snapshot; credit note source snapshot or credit line,"Adult trained riding horse, not for food or breeding"
+invoice_line[].item.sellers_item_identification,N,Optional,string,,Invoice line / catalogue snapshot,invoice_items.item_code_snapshot; credit note source snapshot or credit line,HORSE
+invoice_line[].price,Y,,object,,Structured grouping,See child fields,"{""price_amount"":650000,""base_quantity"":1,""price_unit"":""EA""}"
+invoice_line[].price.price_amount,Y,,number,,Invoice line / catalogue snapshot,invoice_items.unit_price; credit note source snapshot or credit line,650000
+invoice_line[].price.base_quantity,Y,,number,,Derived or resource-enriched line,1 (per-unit pricing),1
+invoice_line[].price.price_unit,Y,,string,/api/v1/invoice/resources/invoice-quantity-codes,Invoice line / catalogue snapshot,invoice_items.firs_unit_code_snapshot / unit_code_snapshot; credit note source snapshot or credit line,EA
+billing_reference[],Conditional,DigitalInvoice requires for credit/debit notes (380/384),array,,Structured grouping,See child fields,"[{""irn"":""DI20261101-A7F4C2D9-20261101"",""issue_date"":""2026-11-01""}]"
+billing_reference[].irn,Conditional,Required when parent is supplied,string,^[A-Za-z0-9]+-[A-Za-z0-9]{8}-[0-9]{8}$,Original invoice IRN,invoices.nrs_invoice_identifier,DI20261101-A7F4C2D9-20261101
+billing_reference[].issue_date,Conditional,Required when parent is supplied,string / date,,Original invoice issue date,invoices.invoice_date,2026-11-01
+accounting_cost,N,Optional,string,,Accounting cost centre or category (optional; official example is a string).,Optional adapter input; persistence not wired,CC-AGRI-001
+invoice_delivery_period,N,Optional,object,,Delivery period,Optional adapter input; persistence not wired,"{""start_date"":""2026-11-28"",""end_date"":""2026-12-01""}"
+invoice_delivery_period.start_date,Conditional,Required when parent is supplied,string,,start date,Optional adapter input; persistence not wired,2026-11-28
+invoice_delivery_period.end_date,Conditional,Required when parent is supplied,string,,end date,Optional adapter input; persistence not wired,2026-12-01
+dispatch_document_reference,N,Optional,object,,Dispatch document reference,Optional adapter input; persistence not wired,"{""irn"":""DI20261101-A7F4C2D9-20261101"",""issue_date"":""2026-11-01""}"
+dispatch_document_reference.irn,Conditional,Required when parent is supplied,string,^[A-Za-z0-9]+-[A-Za-z0-9]{8}-[0-9]{8}$,Invoice number–Service ID–YYYYMMDD,Optional adapter input; persistence not wired,DI20261101-A7F4C2D9-20261101
+dispatch_document_reference.issue_date,Conditional,Required when parent is supplied,string,,Original invoice issue date,Optional adapter input; persistence not wired,2026-11-01
+receipt_document_reference,N,Optional,object,,Receipt document reference,Optional adapter input; persistence not wired,"{""irn"":""DI20261101-A7F4C2D9-20261101"",""issue_date"":""2026-11-01""}"
+receipt_document_reference.irn,Conditional,Required when parent is supplied,string,^[A-Za-z0-9]+-[A-Za-z0-9]{8}-[0-9]{8}$,Invoice number–Service ID–YYYYMMDD,Optional adapter input; persistence not wired,DI20261101-A7F4C2D9-20261101
+receipt_document_reference.issue_date,Conditional,Required when parent is supplied,string,,Original invoice issue date,Optional adapter input; persistence not wired,2026-11-01
+originator_document_reference,N,Optional,object,,Originator document reference,Optional adapter input; persistence not wired,"{""irn"":""DI20261101-A7F4C2D9-20261101"",""issue_date"":""2026-11-01""}"
+originator_document_reference.irn,Conditional,Required when parent is supplied,string,^[A-Za-z0-9]+-[A-Za-z0-9]{8}-[0-9]{8}$,Invoice number–Service ID–YYYYMMDD,Optional adapter input; persistence not wired,DI20261101-A7F4C2D9-20261101
+originator_document_reference.issue_date,Conditional,Required when parent is supplied,string,,Original invoice issue date,Optional adapter input; persistence not wired,2026-11-01
+contract_document_reference,N,Optional,object,,Contract document reference,Optional adapter input; persistence not wired,"{""irn"":""DI20261101-A7F4C2D9-20261101"",""issue_date"":""2026-11-01""}"
+contract_document_reference.irn,Conditional,Required when parent is supplied,string,^[A-Za-z0-9]+-[A-Za-z0-9]{8}-[0-9]{8}$,Invoice number–Service ID–YYYYMMDD,Optional adapter input; persistence not wired,DI20261101-A7F4C2D9-20261101
+contract_document_reference.issue_date,Conditional,Required when parent is supplied,string,,Original invoice issue date,Optional adapter input; persistence not wired,2026-11-01
+additional_document_reference[],N,Optional,array,,Additional document references,Optional adapter input; persistence not wired,"[{""irn"":""DI20261101-A7F4C2D9-20261101"",""issue_date"":""2026-11-01""}]"
+additional_document_reference[].irn,Conditional,Required when parent is supplied,string,^[A-Za-z0-9]+-[A-Za-z0-9]{8}-[0-9]{8}$,Invoice number–Service ID–YYYYMMDD,Optional adapter input; persistence not wired,DI20261101-A7F4C2D9-20261101
+additional_document_reference[].issue_date,Conditional,Required when parent is supplied,string,,Original invoice issue date,Optional adapter input; persistence not wired,2026-11-01
+payee_party,N,Optional,object,,Payee party,Optional adapter input; persistence not wired,"{""party_name"":""Aldercrest Agro-Industrial Trading Limited"",""tin"":""76348219-0001"",""email"":""accounts@aldercrest.example.com"",""telephone"":""+2348025550148"",""business_description"":""Livestock, food and specialist industrial supplies; contract cultivation"",""postal_address"":{""street_name"":""24 Cedar Trade Avenue"",""city_name"":""Aba"",""postal_zone"":""450102"",""lga"":""NG-AB-ANO"",""state"":""NG-AB"",""country"":""NG""}}"
+payee_party.party_name,Conditional,Required when parent is supplied,string,,Registered or individual name,Optional adapter input; persistence not wired,Aldercrest Agro-Industrial Trading Limited
+payee_party.tin,Conditional,Required when parent is supplied,string,"^[A-Za-z0-9-]{4,50}$",NRS-recognised Tax ID in tin wire field,Optional adapter input; persistence not wired,76348219-0001
+payee_party.email,Conditional,Required when parent is supplied,string,,Party email,Optional adapter input; persistence not wired,accounts@aldercrest.example.com
+payee_party.telephone,N,Optional,string,"^\+[1-9][0-9]{6,14}$",International phone number,Optional adapter input; persistence not wired,+2348025550148
+payee_party.business_description,N,Optional,string,,Business description,Optional adapter input; persistence not wired,"Livestock, food and specialist industrial supplies; contract cultivation"
+payee_party.postal_address,Conditional,Required when parent is supplied,object,,Structured party address,Optional adapter input; persistence not wired,"{""street_name"":""24 Cedar Trade Avenue"",""city_name"":""Aba"",""postal_zone"":""450102"",""lga"":""NG-AB-ANO"",""state"":""NG-AB"",""country"":""NG""}"
+payee_party.postal_address.street_name,Conditional,Required when parent is supplied,string,,Street address,Optional adapter input; persistence not wired,24 Cedar Trade Avenue
+payee_party.postal_address.city_name,Conditional,Required when parent is supplied,string,,City,Optional adapter input; persistence not wired,Aba
+payee_party.postal_address.postal_zone,Conditional,Required when parent is supplied,string,,Postal zone,Optional adapter input; persistence not wired,450102
+payee_party.postal_address.country,Conditional,Required when parent is supplied,string,/api/v1/invoice/resources/countries,ISO alpha-2 country,Optional adapter input; persistence not wired,NG
+payee_party.postal_address.state,Conditional,Required when parent is supplied,string,/api/v1/invoice/resources/states,State code,Optional adapter input; persistence not wired,NG-AB
+payee_party.postal_address.lga,Conditional,Required when parent is supplied,string,/api/v1/invoice/resources/lgas,LGA code belonging to state,Optional adapter input; persistence not wired,NG-AB-ANO
+bill_party,N,Optional,object,,Bill party,Optional adapter input; persistence not wired,"{""party_name"":""Meridian Grove Procurement Limited"",""tin"":""83419572-0001"",""email"":""procurement@meridiangrove.example.com"",""telephone"":""+2348035550193"",""business_description"":""Agricultural and equestrian supplies procurement and distribution"",""postal_address"":{""street_name"":""18 Willow Commerce Road"",""city_name"":""Aba"",""postal_zone"":""450211"",""lga"":""NG-AB-ASO"",""state"":""NG-AB"",""country"":""NG""}}"
+bill_party.party_name,Conditional,Required when parent is supplied,string,,Registered or individual name,Optional adapter input; persistence not wired,Meridian Grove Procurement Limited
+bill_party.tin,Conditional,Required when parent is supplied,string,"^[A-Za-z0-9-]{4,50}$",NRS-recognised Tax ID in tin wire field,Optional adapter input; persistence not wired,83419572-0001
+bill_party.email,Conditional,Required when parent is supplied,string,,Party email,Optional adapter input; persistence not wired,procurement@meridiangrove.example.com
+bill_party.telephone,N,Optional,string,"^\+[1-9][0-9]{6,14}$",International phone number,Optional adapter input; persistence not wired,+2348035550193
+bill_party.business_description,N,Optional,string,,Business description,Optional adapter input; persistence not wired,Agricultural and equestrian supplies procurement and distribution
+bill_party.postal_address,Conditional,Required when parent is supplied,object,,Structured party address,Optional adapter input; persistence not wired,"{""street_name"":""18 Willow Commerce Road"",""city_name"":""Aba"",""postal_zone"":""450211"",""lga"":""NG-AB-ASO"",""state"":""NG-AB"",""country"":""NG""}"
+bill_party.postal_address.street_name,Conditional,Required when parent is supplied,string,,Street address,Optional adapter input; persistence not wired,18 Willow Commerce Road
+bill_party.postal_address.city_name,Conditional,Required when parent is supplied,string,,City,Optional adapter input; persistence not wired,Aba
+bill_party.postal_address.postal_zone,Conditional,Required when parent is supplied,string,,Postal zone,Optional adapter input; persistence not wired,450211
+bill_party.postal_address.country,Conditional,Required when parent is supplied,string,/api/v1/invoice/resources/countries,ISO alpha-2 country,Optional adapter input; persistence not wired,NG
+bill_party.postal_address.state,Conditional,Required when parent is supplied,string,/api/v1/invoice/resources/states,State code,Optional adapter input; persistence not wired,NG-AB
+bill_party.postal_address.lga,Conditional,Required when parent is supplied,string,/api/v1/invoice/resources/lgas,LGA code belonging to state,Optional adapter input; persistence not wired,NG-AB-ASO
+ship_party,N,Optional,object,,Ship party,Optional adapter input; persistence not wired,"{""party_name"":""Meridian Grove Procurement Limited"",""tin"":""83419572-0001"",""email"":""procurement@meridiangrove.example.com"",""telephone"":""+2348035550193"",""business_description"":""Agricultural and equestrian supplies procurement and distribution"",""postal_address"":{""street_name"":""18 Willow Commerce Road"",""city_name"":""Aba"",""postal_zone"":""450211"",""lga"":""NG-AB-ASO"",""state"":""NG-AB"",""country"":""NG""}}"
+ship_party.party_name,Conditional,Required when parent is supplied,string,,Registered or individual name,Optional adapter input; persistence not wired,Meridian Grove Procurement Limited
+ship_party.tin,Conditional,Required when parent is supplied,string,"^[A-Za-z0-9-]{4,50}$",NRS-recognised Tax ID in tin wire field,Optional adapter input; persistence not wired,83419572-0001
+ship_party.email,Conditional,Required when parent is supplied,string,,Party email,Optional adapter input; persistence not wired,procurement@meridiangrove.example.com
+ship_party.telephone,N,Optional,string,"^\+[1-9][0-9]{6,14}$",International phone number,Optional adapter input; persistence not wired,+2348035550193
+ship_party.business_description,N,Optional,string,,Business description,Optional adapter input; persistence not wired,Agricultural and equestrian supplies procurement and distribution
+ship_party.postal_address,Conditional,Required when parent is supplied,object,,Structured party address,Optional adapter input; persistence not wired,"{""street_name"":""18 Willow Commerce Road"",""city_name"":""Aba"",""postal_zone"":""450211"",""lga"":""NG-AB-ASO"",""state"":""NG-AB"",""country"":""NG""}"
+ship_party.postal_address.street_name,Conditional,Required when parent is supplied,string,,Street address,Optional adapter input; persistence not wired,18 Willow Commerce Road
+ship_party.postal_address.city_name,Conditional,Required when parent is supplied,string,,City,Optional adapter input; persistence not wired,Aba
+ship_party.postal_address.postal_zone,Conditional,Required when parent is supplied,string,,Postal zone,Optional adapter input; persistence not wired,450211
+ship_party.postal_address.country,Conditional,Required when parent is supplied,string,/api/v1/invoice/resources/countries,ISO alpha-2 country,Optional adapter input; persistence not wired,NG
+ship_party.postal_address.state,Conditional,Required when parent is supplied,string,/api/v1/invoice/resources/states,State code,Optional adapter input; persistence not wired,NG-AB
+ship_party.postal_address.lga,Conditional,Required when parent is supplied,string,/api/v1/invoice/resources/lgas,LGA code belonging to state,Optional adapter input; persistence not wired,NG-AB-ASO
+tax_representative_party,N,Optional,object,,Tax representative party,Optional adapter input; persistence not wired,"{""party_name"":""Northfern Trading and Advisory Limited"",""tin"":""RN-847789"",""email"":""accounts@northfern.example.com"",""telephone"":""+2348075550162"",""business_description"":""Agricultural procurement and commercial advisory"",""postal_address"":{""street_name"":""31 Northfern Lane"",""city_name"":""Aba"",""postal_zone"":""450102"",""lga"":""NG-AB-ANO"",""state"":""NG-AB"",""country"":""NG""}}"
+tax_representative_party.party_name,Conditional,Required when parent is supplied,string,,Registered or individual name,Optional adapter input; persistence not wired,Northfern Trading and Advisory Limited
+tax_representative_party.tin,Conditional,Required when parent is supplied,string,"^[A-Za-z0-9-]{4,50}$",NRS-recognised Tax ID in tin wire field,Optional adapter input; persistence not wired,RN-847789
+tax_representative_party.email,Conditional,Required when parent is supplied,string,,Party email,Optional adapter input; persistence not wired,accounts@northfern.example.com
+tax_representative_party.telephone,N,Optional,string,"^\+[1-9][0-9]{6,14}$",International phone number,Optional adapter input; persistence not wired,+2348075550162
+tax_representative_party.business_description,N,Optional,string,,Business description,Optional adapter input; persistence not wired,Agricultural procurement and commercial advisory
+tax_representative_party.postal_address,Conditional,Required when parent is supplied,object,,Structured party address,Optional adapter input; persistence not wired,"{""street_name"":""31 Northfern Lane"",""city_name"":""Aba"",""postal_zone"":""450102"",""lga"":""NG-AB-ANO"",""state"":""NG-AB"",""country"":""NG""}"
+tax_representative_party.postal_address.street_name,Conditional,Required when parent is supplied,string,,Street address,Optional adapter input; persistence not wired,31 Northfern Lane
+tax_representative_party.postal_address.city_name,Conditional,Required when parent is supplied,string,,City,Optional adapter input; persistence not wired,Aba
+tax_representative_party.postal_address.postal_zone,Conditional,Required when parent is supplied,string,,Postal zone,Optional adapter input; persistence not wired,450102
+tax_representative_party.postal_address.country,Conditional,Required when parent is supplied,string,/api/v1/invoice/resources/countries,ISO alpha-2 country,Optional adapter input; persistence not wired,NG
+tax_representative_party.postal_address.state,Conditional,Required when parent is supplied,string,/api/v1/invoice/resources/states,State code,Optional adapter input; persistence not wired,NG-AB
+tax_representative_party.postal_address.lga,Conditional,Required when parent is supplied,string,/api/v1/invoice/resources/lgas,LGA code belonging to state,Optional adapter input; persistence not wired,NG-AB-ANO

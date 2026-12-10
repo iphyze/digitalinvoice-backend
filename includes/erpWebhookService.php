@@ -17,6 +17,10 @@ function erpWebhookEventMap(): array
         'credit_note.approved' => ['credit_note.approved', 'credit_note', 'credit_note_id'],
         'payment.recorded' => ['payment.recorded', 'payment', 'payment_id'],
         'payment.voided' => ['payment.voided', 'payment', 'payment_id'],
+        'erp_si.document_created' => ['invoice.created', 'si_invoice', 'si_internal_id'],
+        'erp_si.credit_created' => ['credit_note.created', 'si_credit_note', 'si_internal_id'],
+        'erp_si.status_changed' => ['invoice.nrs_status_changed', 'si_document', 'si_internal_id'],
+        'erp_si.payment_recorded' => ['payment.recorded', 'si_payment', 'si_internal_id'],
     ];
 }
 
@@ -130,7 +134,7 @@ function erpWebhookQueueAudit(mysqli $conn, string $action, ?int $organizationId
         'type' => $eventType,
         'api_version' => 'v1',
         'created_at' => gmdate('c'),
-        'data' => ['object' => $resourceType, 'id' => $id],
+        'data' => ['object' => $resourceType, 'id' => str_starts_with($resourceType,'si_') ? ($values['si_document_id'] ?? null) : $id],
         'note' => 'Fetch current resource state using a scoped ERP access token.',
     ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
     $stmt = $conn->prepare('UPDATE erp_webhook_events SET payload_json=? WHERE id=?');

@@ -1,5 +1,24 @@
 # Backend changelog
 
+### 2026-12-08 — NRS resubmission, Batch 3 (offline candidate)
+- Add NRS v1.1 QR RSA encryption, business-bound encrypted sandbox and production key settings, capacity check, masked readback and key rotation support.
+- Attach generated QR data only to accepted, encrypted sandbox sign events; expose only after matching-IRN confirmation in an approved test workspace. Existing production guard remains unchanged. No new production transport or signature claim.
+- Add 29 offline assertions. No new migration; relies on Batch 2 tables and platform_settings capacity. Database and sandbox integration pending.
+
+
+### 2026-12-08 — NRS resubmission, Batch 2 (offline candidate)
+- Add separately gated sandbox lifecycle, durable sign claim, stale-step protection, encrypted evidence and CLI walkthrough.
+- Retry only safe reads on transient failures; retain production and tenant gates. Add candidate payment-body helper; automatic payment updates, APP/reporting and real provider verification remain pending.
+- Add two additive tables; extend key rotation. Mock tests pass; database concurrency, actual NRS calls and integration are not verified.
+
+
+### 2026-12-08 — NRS resubmission, Batch 1
+- Omit absent optional wire fields; retain invoice_kind; validate nested data, dates, amounts, credit-note references and frozen tax buckets.
+- Use dated authenticated reference data for code/category checks; extend sandbox sync for country and VAT exemption resources; correct payment-means endpoint spelling.
+- Update local schema and field mapping; generate eight illustrative fixtures and separate non-authoritative documentation examples. No licence or sandbox acceptance claimed.
+- Existing production gate remains unchanged. No database migration required. Complete current nested NRS schema and actual resource responses remain pending.
+
+
 ## 2026-11-08 — Fix: users signed out while actively using the app (production)
 
 Two independent causes, both reproduced against the real code and fixed:
@@ -101,3 +120,17 @@ Two independent causes, both reproduced against the real code and fixed:
 - VAPT-10: reject local/dev/development HTTP requests unless direct loopback peer, loopback listener when provided, local Host and no forwarded headers. Generic JSON 503 before OPTIONS, DB and route dispatch; add noindex/no-follow for non-production responses; existing transport/CORS, rate limiting, session, MFA/CSRF and webhook protections retained. CLI jobs unchanged. Bind local server to loopback; no reverse proxy/tunnel in dev mode.
 - VAPT-08: add production-only 308 HTTPS redirects at API application directory and dedicated hostname-root example; preserve local HTTP and private file 404 rules. Merge updated host-root fragment after confirming origin TLS, avoiding duplicates. VAPT-10 staging TLS-only Basic Auth/noindex overlay and environment guide include ERP/CORS incompatibility and private network alternative. VAPT T7 evidence and manual checks in `docs/VAPT-REMEDIATION.md`.
 - Validation: 25 PHP unit suites (38 new environment assertions), 220 PHP files linted, two existing JS suites passed. Local Apache status/header fixtures (91 assertions across batch) exercised redirects, guards before preflight and staging access. No new migrations, dependencies or business changes. Real DB/concurrency, production PHP-FPM/LiteSpeed, providers and live retest not verified.
+
+## 2026-12-10 — NRS v1.1 contract remediation (partial)
+- Corrected NRS wire invoice types and tax categories; expanded optional reference/party mapping and published schema/fixtures.
+- Fixed documented confirmation shape and validation success statuses; tightened decoded-IV handling and reference data key normalization.
+- Removed CSID as a production evidence display prerequisite. Existing NRS transport and activation gates remain in force. New ERP write endpoints and inbound webhook are outstanding.
+
+## 2026-12-10 — Technical Capabilities part 2
+
+- Added tenant-scoped ERP SI source registry, idempotent writes, prepared downloads, scopes and gated sandbox workers; protected inbound APP event storage.
+- Updated sample fixtures and corrected historical test paths. Database integration and migration repeatability require local verification.
+
+## 2026-12-10 — Technical Capabilities Part 3
+
+- Corrected CLI-only guards in ERP SI test runners; refreshed 12 source fixtures and documentation-only HS codes; optional credit-note payment status omitted when unavailable.

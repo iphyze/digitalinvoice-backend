@@ -19,7 +19,7 @@ if (config('MFA_ENCRYPTION_KEY_V2') === null || config('FIELD_ENCRYPTION_KEY_V2'
 // Preflight keys before locking rows. Old keys are still needed for older ciphertext.
 foreach ([1, 2] as $version) { mfaKeyForVersion($version); fieldEncryptionKeyForVersion($version); }
 
-$counts = ['mfa_current' => 0, 'mfa_pending' => 0, 'nrs_settings' => 0];
+$counts = ['mfa_current' => 0, 'mfa_pending' => 0, 'nrs_settings' => 0, 'nrs_sandbox_evidence' => 0];
 $conn->begin_transaction();
 try {
     $rows = $conn->query('SELECT user_id, secret_ciphertext, pending_ciphertext FROM auth_mfa_credentials FOR UPDATE');
@@ -45,7 +45,7 @@ try {
         }
     }
     $rows->free();
-    $rows = $conn->query("SELECT setting_key, setting_value FROM platform_settings WHERE setting_key IN ('firs_api_key','firs_secret_key') FOR UPDATE");
+    $rows = $conn->query("SELECT setting_key, setting_value FROM platform_settings WHERE setting_key IN ('firs_api_key','firs_secret_key','firs_sandbox_qr_keys','firs_production_qr_keys') FOR UPDATE");
     while ($row = $rows->fetch_assoc()) {
         $key = (string) $row['setting_key'];
         $old = (string) ($row['setting_value'] ?? '');
@@ -62,6 +62,22 @@ try {
         $counts['nrs_settings']++;
     }
     $rows->free();
+    // Additive Batch 2 table may not have been migrated on older deployments.
+    $table = $conn->query("SELECT COUNT(*) AS n FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='nrs_sandbox_lifecycle_events'");
+    $exists = (int)($table->fetch_assoc()['n'] ?? 0) === 1; $table->free();
+    if ($exists) {
+        $events=$conn->query('SELECT id,lifecycle_id,operation,evidence_ciphertext FROM nrs_sandbox_lifecycle_events FOR UPDATE');
+        while ($event=$events->fetch_assoc()) {
+            $old=$event['evidence_ciphertext'];
+            if (str_starts_with($old,'enc:v2:')) continue;
+            $key='nrs-lifecycle:'.$event['lifecycle_id'].':'.$event['operation'];
+            $plain=decryptSensitiveSetting($key,$old); $new=encryptSensitiveSetting($key,$plain);
+            if (!str_starts_with($new,'enc:v2:') || !hash_equals($plain,decryptSensitiveSetting($key,$new))) throw new RuntimeException('Sandbox evidence verification failed.');
+            if ($apply) { $id=(int)$event['id']; $stmt=$conn->prepare('UPDATE nrs_sandbox_lifecycle_events SET evidence_ciphertext=? WHERE id=?'); $stmt->bind_param('si',$new,$id); $stmt->execute(); $stmt->close(); }
+            $counts['nrs_sandbox_evidence']++;
+        }
+        $events->free();
+    }
     if ($apply) $conn->commit(); else $conn->rollback();
     echo ($apply ? 'Applied' : 'Dry run') . ': ' . json_encode($counts) . "\n";
 } catch (Throwable $e) {
