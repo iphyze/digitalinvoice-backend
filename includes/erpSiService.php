@@ -83,6 +83,33 @@ function erpSiPrepare(array $input,array $profile,array $resources,string $kind)
     $official=nrsOfficialCodePreflight($ubl,$resources);
     return ['invoice_number'=>$number,'payload'=>$ubl,'validation'=>['schema_valid'=>true,'code_lists_valid'=>true,'authenticated_resource_check'=>$official['passed'],'nrs_validated'=>false]];
 }
+/** Only an explicitly rejected first IRN-validation attempt may be requeued once. */
+function erpSiRejectedIrnCanRequeue(array $row,array $events): bool {
+    if (($row['nrs_status']??null)!=='irn_validate_review') return false;
+    foreach (['signed_at','confirmed_at','qr_payload','downloaded_json'] as $field) if (!empty($row[$field])) return false;
+    $attempts=[];
+    foreach ($events as $event) {
+        if (in_array($event['event_type'],['created','submit'],true)) continue;
+        if ($event['event_type']!=='irn_validate') return false;
+        $attempts[]=$event;
+    }
+    if (count($attempts)!==2 || $attempts[0]['outcome']!=='running' || $attempts[1]['outcome']!=='needs_review') return false;
+    $details=json_decode($attempts[1]['details_json']??'',true);
+    return is_array($details) && ($details['http_status']??null)===400 && ($details['provider_code']??null)===400 && empty($details['evidence_ciphertext']);
+}
+/** A single read-only confirmation recovery after a recorded successful sign and HTTP 200 confirmation review. */
+function erpSiConfirmRecoveryCipher(array $row,array $events): ?string {
+    if (($row['nrs_status']??null)!=='confirm_review' || empty($row['signed_at']) || empty($row['qr_payload']) || !empty($row['confirmed_at']) || !empty($row['downloaded_json'])) return null;
+    $signs=array_values(array_filter($events,fn($e)=>($e['event_type']??null)==='sign'));
+    $confirms=array_values(array_filter($events,fn($e)=>($e['event_type']??null)==='confirm'));
+    if (count($signs)!==2 || $signs[0]['outcome']!=='running' || $signs[1]['outcome']!=='accepted' || count($confirms)!==2 || $confirms[0]['outcome']!=='running' || $confirms[1]['outcome']!=='needs_review') return null;
+    if (array_slice($events,-2)!==$confirms || !empty(array_filter($events,fn($e)=>in_array($e['event_type']??'', ['confirm_recovery','payment','download'],true)))) return null;
+    $sign=json_decode($signs[1]['details_json']??'',true);
+    $confirm=json_decode($confirms[1]['details_json']??'',true);
+    $cipher=$sign['evidence_ciphertext']??null;
+    if (($sign['http_status']??null)!==201 || ($sign['provider_code']??null)!==201 || ($confirm['http_status']??null)!==200 || ($confirm['provider_code']??null)!==200 || !empty($confirm['evidence_ciphertext']) || !is_string($cipher) || $cipher==='') return null;
+    return $cipher;
+}
 function erpSiFind(mysqli $db,int $org,string $id,bool $lock=false): array {
     $stmt=$db->prepare('SELECT * FROM erp_si_documents WHERE organization_id=? AND public_id=?'.($lock?' FOR UPDATE':''));
     $stmt->bind_param('is',$org,$id);$stmt->execute();$row=$stmt->get_result()->fetch_assoc();$stmt->close();

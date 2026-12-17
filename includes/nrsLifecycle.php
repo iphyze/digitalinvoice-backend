@@ -4,11 +4,12 @@ declare(strict_types=1);
 require_once __DIR__ . '/nrsSandboxValidation.php';
 require_once __DIR__ . '/fieldEncryption.php';
 require_once __DIR__ . '/nrsQr.php';
+require_once __DIR__ . '/nrsSandboxEvidence.php';
 
 // Separate sandbox evidence. Never update production evidence, accounting status or reporting queue.
 function nrsLifecycleEnv(): array
 {
-    $keys = ['NRS_SANDBOX_HTTP_ENABLED','NRS_SANDBOX_BASE_URL','NRS_SECRET_HEADER','NRS_SANDBOX_LIFECYCLE_ENABLED','NRS_SANDBOX_CONTRACT_REVIEWED','NRS_SANDBOX_ORGANIZATION_ID','NRS_SANDBOX_BUSINESS_ID','NRS_SANDBOX_ALLOW_ALIAS','APP_ENV'];
+    $keys = ['NRS_SANDBOX_HTTP_ENABLED','NRS_SANDBOX_BASE_URL','NRS_SECRET_HEADER','NRS_SANDBOX_LIFECYCLE_ENABLED','NRS_SANDBOX_CONTRACT_REVIEWED','NRS_SANDBOX_ORGANIZATION_ID','NRS_SANDBOX_BUSINESS_ID','NRS_SANDBOX_ALLOW_ALIAS','NRS_SANDBOX_EVIDENCE_MODE','APP_ENV'];
     $env = [];
     foreach ($keys as $key) $env[$key] = (string) config($key, $key === 'NRS_SECRET_HEADER' ? 'x-api-secret' : '');
     return $env;
@@ -37,7 +38,7 @@ function nrsLifecycleNext(string $state): ?string
 }
 function nrsLifecycleBody(string $op, array $ubl): array
 {
-    if ($op === 'irn_validate') return ['business_id'=>$ubl['business_id'], 'irn'=>$ubl['irn'], 'invoice_number'=>explode('-', $ubl['irn'])[0]];
+    if ($op === 'irn_validate') return ['business_id'=>$ubl['business_id'], 'irn'=>$ubl['irn'], 'invoice_reference'=>explode('-', $ubl['irn'])[0]];
     return in_array($op, ['validate','sign'], true) ? $ubl : [];
 }
 function nrsLifecycleAccepted(string $op, array $result, string $irn): bool
@@ -58,7 +59,8 @@ function nrsLifecycleAccepted(string $op, array $result, string $irn): bool
             [$y,$m,$d] = array_map('intval', explode('-', $data[$field]));
             if (!checkdate($m,$d,$y)) return false;
         }
-        if (isset($data['due_date'])) {
+        // NRS sandbox returns an empty string when the optional due date is absent.
+        if (isset($data['due_date']) && $data['due_date'] !== '') {
             if (!is_string($data['due_date']) || !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $data['due_date'])) return false;
             [$y,$m,$d] = array_map('intval', explode('-', $data['due_date']));
             if (!checkdate($m,$d,$y)) return false;
@@ -165,8 +167,12 @@ function nrsLifecycleAdvance(mysqli $conn, int $org, string $kind, int $id, arra
     $state=$row['state']; $op=nrsLifecycleNext($state);
     if ($op === null || $op !== $expectedOperation) throw new DomainException('Sandbox step changed. Refresh status before continuing.',409);
     // Prepare before the durable sign claim, but persist only for an accepted NRS sign.
-    $qr=null;
+    $qr=null; $signRecord=[]; $confirmRecord=[]; $bundle=null; $raw=null;
+    $evidenceMode=($env['NRS_SANDBOX_EVIDENCE_MODE']??'')==='1';
     if ($op==='sign') {
+        if ($evidenceMode) nrsEvidenceSupplier($ubl,firsOrganizationProfile($conn,$org),$env,$settings);
+        $raw=nrsEvidenceExactBytes($ubl,$settings);
+        $bundle=nrsEvidenceQrBundle($settings,(string)$ubl['business_id'],$irn);
         $timestamp=time();
         $qr=['irn'=>$irn,'timestamp'=>$timestamp,'source'=>'nrs-v1.1-rsa','payload'=>nrsQrForSandboxSign($settings,(string)$ubl['business_id'],$irn,$timestamp)];
     }
@@ -180,12 +186,14 @@ function nrsLifecycleAdvance(mysqli $conn, int $org, string $kind, int $id, arra
     $request=nrsLifecycleBody($op,$ubl); $result=[]; $downloaded=null; $outcome='failed'; $next=$op==='sign'?'sign_review':$state;
     $secrets=[$settings['firs_api_key'],$settings['firs_secret_key']];
     foreach (['firs_sandbox_qr_keys','firs_production_qr_keys'] as $keyName) {
-        $bundle=json_decode((string)($settings[$keyName]??''),true);
-        if (is_array($bundle)) foreach (['public_key','certificate'] as $part) $secrets[]=$bundle[$part]??'';
+        $redactionBundle=json_decode((string)($settings[$keyName]??''),true);
+        if (is_array($redactionBundle)) foreach (['public_key','certificate'] as $part) $secrets[]=$redactionBundle[$part]??'';
     }
     try {
         $result=nrsSandboxRequest($settings,$env,$op,in_array($op,['confirm','download'],true)?['irn'=>$irn]:[],$request);
         if (nrsLifecycleAccepted($op,$result,$irn)) {
+            if ($op==='sign' && $evidenceMode) { $signRecord=nrsEvidenceSignRecord($ubl,$result,$bundle,$raw); $qr=$signRecord['qr']; }
+            if ($op==='confirm') $confirmRecord=nrsEvidenceConfirmRecord($result,$irn);
             if ($op==='download') $downloaded=nrsLifecycleDecryptDownload($result,$settings['firs_api_key'],$irn);
             $next=['irn_validate'=>'irn_validated','validate'=>'validated','sign'=>'signed','confirm'=>'confirmed','download'=>'downloaded'][$op];
             $outcome='accepted';
@@ -194,7 +202,7 @@ function nrsLifecycleAdvance(mysqli $conn, int $org, string $kind, int $id, arra
     $http=(int)($result['status'] ?? 0); $provider=$result['data']['code'] ?? '';
     $provider=is_scalar($provider)&&preg_match('/^[0-9]{3}$/D',(string)$provider)?(string)$provider:'';
     // Encrypted evidence, not the general API audit log. Metadata only is returned to ordinary views.
-    $evidence=encryptSensitiveSetting('nrs-lifecycle:'.$rid.':'.$op,json_encode(nrsLifecycleRedact(['request'=>$request,'response'=>$result,'downloaded_document'=>$downloaded],$secrets) + ($op==='sign' && $outcome==='accepted' ? ['qr'=>$qr] : []),JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES));
+    $evidence=encryptSensitiveSetting('nrs-lifecycle:'.$rid.':'.$op,json_encode(nrsLifecycleRedact(['request'=>$request,'response'=>$result,'downloaded_document'=>$downloaded],$secrets) + ($op==='sign' && $outcome==='accepted' ? ['qr'=>$qr]+$signRecord : []) + $confirmRecord,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES));
     $conn->begin_transaction();
     try {
         $stmt=$conn->prepare('INSERT INTO nrs_sandbox_lifecycle_events (lifecycle_id,operation,outcome,http_status,provider_code,evidence_ciphertext) VALUES (?,?,?,?,?,?)');

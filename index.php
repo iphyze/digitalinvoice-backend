@@ -263,8 +263,6 @@ if (!isset($routes[$routeKey])) {
         $routes[$routeKey] = 'routes/integrations/si.php';
     } elseif ($method === 'GET' && preg_match('~^/integrations/v1/resources/[a-z-]+$~D', $relativePath)) {
         $routes[$routeKey] = 'routes/integrations/si.php';
-    } elseif ($method === 'POST' && preg_match('~^/nrs/webhook/[A-Za-z0-9_-]{1,128}$~D', $relativePath)) {
-        $routes[$routeKey] = 'routes/webhooks/nrs.php';
     } else jsonError('Route not found.', 404);
 }
 
@@ -280,12 +278,6 @@ if ($relativePath === '/webhooks/paystack') {
     if (!verifyPaystackSignature(rawRequestBody(), requestHeader('x-paystack-signature'))) {
         jsonError('Invalid webhook signature.', 401);
     }
-}
-if (str_starts_with($relativePath, '/nrs/webhook/')) {
-    require_once __DIR__ . '/includes/nrsAppWebhook.php';
-    $token = substr($relativePath, strlen('/nrs/webhook/'));
-    $allow = array_filter(array_map('trim', explode(',', (string)config('NRS_APP_WEBHOOK_IP_ALLOWLIST',''))));
-    if (!configBool('NRS_APP_WEBHOOK_ENABLED',false) || !nrsAppWebhookAuthorised($token, clientIp(), (string)config('NRS_APP_WEBHOOK_PATH_TOKEN',''), $allow)) jsonError('Route not found.',404);
 }
 require_once __DIR__ . '/includes/rateLimiter.php';
 require_once __DIR__ . '/includes/connection.php';

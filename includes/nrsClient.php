@@ -31,12 +31,6 @@ function nrsEndpoint(string $name, array $params = []): array
         'confirm' => ['GET', '/confirm/{irn}'],
         'download' => ['GET', '/download/{irn}'],
         'update' => ['PATCH', '/update/{irn}'],
-        'transmit_health' => ['GET', '/transmit/self-health-check'],
-        'transmit_lookup' => ['GET', '/transmit/lookup/{irn}'],
-        'transmit_lookup_tin' => ['GET', '/transmit/lookup/tin/{tin}'],
-        'transmit' => ['POST', '/transmit/{irn}'],
-        'transmit_ack' => ['PATCH', '/transmit/{irn}'],
-        'transmit_pull' => ['GET', '/transmit/pull'],
     ];
     if (str_starts_with($name, 'resource_')) {
         $resources = [
@@ -150,6 +144,35 @@ function nrsSandboxGate(array $settings, array $env): array
  */
 class NrsSandboxTimeout extends RuntimeException {}
 
+// Safe transport metadata only. Never expose a response body or headers.
+class NrsResourceTransportError extends RuntimeException
+{
+    public function __construct(public readonly int $httpStatus, public readonly string $reason)
+    {
+        parent::__construct($reason);
+    }
+}
+
+/** The full HS catalogue is larger than ordinary reference responses. */
+function nrsResponseByteLimit(array $operation): int
+{
+    return ($operation['name'] ?? '') === 'resource_hs_codes'
+        && ($operation['method'] ?? '') === 'GET'
+        && ($operation['path'] ?? '') === '/resources/hs-codes'
+        ? 8 * 1024 * 1024 : 2 * 1024 * 1024;
+}
+
+/** Bounded receive buffer, including chunked responses without Content-Length. */
+function nrsAppendResponseChunk(string &$buffer, string $chunk, int $limit): int
+{
+    $size = strlen($chunk);
+    if ($size > $limit - strlen($buffer)) return 0;
+    $buffer .= $chunk;
+    return $size;
+}
+
+/** Exactly the bytes used for the HTTP request and evidence digest. */
+function nrsWireJson(array $body): string { return json_encode($body, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR); }
 function nrsSandboxCurl(array $gate, array $settings, array $operation, array $body = []): array
 {
     if (!function_exists('curl_init')) throw new RuntimeException('PHP cURL is required for sandbox testing.');
@@ -162,8 +185,16 @@ function nrsSandboxCurl(array $gate, array $settings, array $operation, array $b
     ];
     $method = $operation['method'];
     $handle = curl_init($url);
+    $limit = nrsResponseByteLimit($operation);
+    $raw = '';
+    $oversized = false;
     $options = [
-        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_RETURNTRANSFER => false,
+        CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$raw, &$oversized, $limit): int {
+            $written = nrsAppendResponseChunk($raw, $chunk, $limit);
+            if ($written !== strlen($chunk)) $oversized = true;
+            return $written;
+        },
         CURLOPT_CUSTOMREQUEST => $method,
         CURLOPT_HTTPHEADER => $headers,
         CURLOPT_CONNECTTIMEOUT => 5,
@@ -174,19 +205,31 @@ function nrsSandboxCurl(array $gate, array $settings, array $operation, array $b
         CURLOPT_PROXY => '',
         CURLOPT_MAXREDIRS => 0,
         CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-        CURLOPT_MAXFILESIZE => 2 * 1024 * 1024,
+        CURLOPT_MAXFILESIZE => $limit,
     ];
-    if ($method !== 'GET') $options[CURLOPT_POSTFIELDS] = json_encode($body, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    if ($method !== 'GET') $options[CURLOPT_POSTFIELDS] = nrsWireJson($body);
     curl_setopt_array($handle, $options);
-    $raw = curl_exec($handle);
+    $completed = curl_exec($handle);
     $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
     $errno = curl_errno($handle);
     curl_close($handle);
-    if ($raw === false && $errno === CURLE_OPERATION_TIMEDOUT) throw new NrsSandboxTimeout('NRS sandbox request timed out.');
-    if ($raw === false) throw new RuntimeException('NRS sandbox network request failed (transport).');
-    if (strlen($raw) > 2 * 1024 * 1024) throw new RuntimeException('NRS sandbox response exceeded size limit.');
+    if ($completed === false && $errno === CURLE_OPERATION_TIMEDOUT) throw new NrsSandboxTimeout('NRS sandbox request timed out.');
+    if ($oversized || $errno === CURLE_FILESIZE_EXCEEDED || strlen($raw) > $limit) {
+        if (str_starts_with($operation['name'], 'resource_')) throw new NrsResourceTransportError($status, 'Response exceeded the ' . ($limit / 1048576) . ' MiB size limit.');
+        throw new RuntimeException('NRS sandbox response exceeded size limit.');
+    }
+    if ($completed === false && str_starts_with($operation['name'], 'resource_')) {
+        throw new NrsResourceTransportError($status, 'Network transport failed (cURL code ' . $errno . ').');
+    }
+    if ($completed === false) throw new RuntimeException('NRS sandbox network request failed (transport).');
     $data = json_decode($raw, true);
     if (!is_array($data) && $status >= 500 && $status <= 599) $data = [];
+    if (!is_array($data) && str_starts_with($operation['name'], 'resource_')) {
+        // A missing route may return HTML. Only the payment-means compatibility
+        // retry below can use this status, and no HTML content is retained.
+        if (in_array($status, [404, 405], true)) return ['status' => $status, 'data' => []];
+        throw new NrsResourceTransportError($status, 'Response was not a JSON object or list.');
+    }
     if (!is_array($data)) throw new RuntimeException('NRS sandbox response was not JSON.');
     return ['status' => $status, 'data' => $data];
 }
@@ -196,13 +239,20 @@ function nrsSandboxRequest(array $settings, array $env, string $operation, array
     $gate = nrsSandboxGate($settings, $env);
     $endpoint = nrsEndpoint($operation, $params);
     // Only read-only GET operations can retry; POST/PATCH require reconciliation.
-    $max = $endpoint['method'] === 'GET' && !in_array($operation, ['transmit_health','transmit_pull'], true) ? 2 : 1;
+    $max = $endpoint['method'] === 'GET' ? 2 : 1;
     $last = null;
     for ($attempt = 0; $attempt < $max; $attempt++) {
         try {
             $result = ($transport ?? 'nrsSandboxCurl')($gate, $settings, $endpoint, $body);
             if ($audit) $audit(nrsAuditSummary($operation, $endpoint['method'], $body, $result['data'], $result['status']));
             $last = $result;
+            // Keep the documented underscore path first. Only a route-not-found
+            // or method-not-allowed response permits the fixed alternate GET.
+            // Never retry with another URL after auth or payload errors.
+            if ($operation === 'resource_payment_means' && $attempt === 0 && in_array((int) $result['status'], [404, 405], true)) {
+                $endpoint['path'] = '/resources/payment-means';
+                continue;
+            }
             if ($result['status'] < 500 || $attempt === $max - 1) return $result;
         } catch (Throwable $e) {
             if ($audit) $audit(['operation' => $operation, 'method' => $endpoint['method'], 'status' => 0, 'error_code' => 'transport_failure']);

@@ -316,7 +316,8 @@ function firsPlatformSettingKeys(): array
         'firs_secret_key',
         'firs_sandbox_qr_keys',
         'firs_production_qr_keys',
-        'firs_access_point_provider',
+        'firs_irn_template',
+        'firs_entity_id',
         'firs_enable_live_submission',
         'firs_enable_pay_now_links',
         'firs_notes',
@@ -335,7 +336,8 @@ function firsDefaultSettings(): array
         'firs_secret_key' => '',
         'firs_sandbox_qr_keys' => '',
         'firs_production_qr_keys' => '',
-        'firs_access_point_provider' => '',
+        'firs_irn_template' => '',
+        'firs_entity_id' => '',
         'firs_enable_live_submission' => '0',
         'firs_enable_pay_now_links' => '0',
         'firs_notes' => 'FIRS/MBS license and production credentials are pending. Keep external submission and Pay-Now links disabled until the license is issued.',
@@ -390,6 +392,14 @@ function firsFetchPlatformSettings(mysqli $conn, bool $includeSensitive = false)
 
     $hasSandboxQr = trim((string) $settings['firs_sandbox_qr_keys']) !== '';
     $hasProductionQr = trim((string) $settings['firs_production_qr_keys']) !== '';
+    $sandboxQrIdentity = null;
+    if ($hasSandboxQr) {
+        try {
+            $raw = $includeSensitive ? $settings['firs_sandbox_qr_keys'] : decryptSensitiveSetting('firs_sandbox_qr_keys', $settings['firs_sandbox_qr_keys']);
+            $bundle = nrsQrPortalBundle(json_decode($raw, true, 512, JSON_THROW_ON_ERROR),'sandbox',config('NRS_SANDBOX_BUSINESS_ID',''));
+            $sandboxQrIdentity = ['business_id'=>$bundle['business_id'], 'fingerprint'=>substr(nrsQrFingerprint($bundle),0,12), 'cert_fingerprint'=>substr(nrsQrCertFingerprint($bundle),0,12)];
+        } catch (Throwable $ignored) { /* Invalid or retired bundle must be replaced. */ }
+    }
     if (!$includeSensitive) {
         foreach (['firs_api_key', 'firs_secret_key', 'firs_sandbox_qr_keys', 'firs_production_qr_keys'] as $key) {
             if (trim((string) $settings[$key]) !== '') {
@@ -404,6 +414,7 @@ function firsFetchPlatformSettings(mysqli $conn, bool $includeSensitive = false)
 
     return [
         'settings' => $settings,
+        'sandbox_qr_identity' => $sandboxQrIdentity,
         'sensitive' => [
             'firs_api_key' => $hasApiKey,
             'firs_secret_key' => $hasSecret,
@@ -438,7 +449,7 @@ function firsSavePlatformSettings(mysqli $conn, array $actor, array $payload): a
         if (in_array($key, ['firs_sandbox_qr_keys','firs_production_qr_keys'],true)) {
             // Replace both key components and their taxpayer binding as one encrypted value.
             if (!is_array($payload[$key])) throw new DomainException('Provide the complete NRS cryptographic key pair.',422);
-            $encrypted = encryptSensitiveSetting($key,json_encode(nrsQrKeyBundle($payload[$key]),JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES));
+            $encrypted = encryptSensitiveSetting($key,json_encode(nrsQrPortalBundle($payload[$key],$key==='firs_sandbox_qr_keys'?'sandbox':'production',$key==='firs_sandbox_qr_keys'?config('NRS_SANDBOX_BUSINESS_ID',''):null),JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES));
             // Avoid silently truncated ciphertext on legacy VARCHAR installations.
             $column = $conn->query("SELECT CHARACTER_MAXIMUM_LENGTH AS capacity FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='platform_settings' AND COLUMN_NAME='setting_value'");
             $capacity = (int)($column->fetch_assoc()['capacity'] ?? 0); $column->free();
@@ -447,6 +458,7 @@ function firsSavePlatformSettings(mysqli $conn, array $actor, array $payload): a
             continue;
         }
         $value = trim((string) ($payload[$key] ?? ''));
+        if ($key === 'firs_irn_template' && $value !== '') nrsParseIrnTemplate($value);
         if ($key === 'firs_integration_status' && !in_array($value, $allowedStatuses, true)) {
             throw new Exception('Select a valid FIRS integration status.', 422);
         }
@@ -564,7 +576,7 @@ function firsOrganizationProfile(mysqli $conn, int $organizationId): array
 {
     $stmt = $conn->prepare(
         'SELECT o.id, o.name, o.trading_name, o.business_email, o.phone, o.tax_identification_number, o.cac_registration_number, o.business_type, o.industry, '
-        . 'o.address_line_1, o.address_line_2, o.city, o.state, o.country, c.issuer_type, c.business_registration_type, c.is_vat_registered, c.vat_number, c.nrs_mbs_status, c.integration_environment, c.nrs_business_id, c.nrs_service_id, c.nrs_postal_zone, c.nrs_state_code, c.nrs_lga_code '
+        . 'o.address_line_1, o.address_line_2, o.city, o.state, o.country, c.issuer_type, c.business_registration_type, c.is_vat_registered, c.vat_number, c.nrs_mbs_status, c.integration_environment, c.nrs_business_id, c.nrs_service_id, c.nrs_postal_zone, c.nrs_state_code, c.nrs_lga_code, c.nrs_entity_id '
         . 'FROM organizations o LEFT JOIN organization_compliance_profiles c ON c.organization_id = o.id WHERE o.id = ? LIMIT 1'
     );
     $stmt->bind_param('i', $organizationId);

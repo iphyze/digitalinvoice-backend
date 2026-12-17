@@ -134,3 +134,36 @@ Two independent causes, both reproduced against the real code and fixed:
 ## 2026-12-10 — Technical Capabilities Part 3
 
 - Corrected CLI-only guards in ERP SI test runners; refreshed 12 source fixtures and documentation-only HS codes; optional credit-note payment status omitted when unavailable.
+
+## 2026-12-16 — SI-only sandbox onboarding evidence
+
+- Retired the NRS exchange/APP integration role and inbound receiver; existing `nrs_app_webhook_events` table and historical migration remain unused, not dropped.
+- Added supplier-bound sandbox evidence capture, export, publication and release checks; production remains disabled. Public fictional samples retired; actual confirmed sandbox documents must be generated locally.
+
+## 2026-12-16 — Update 007 consolidated review
+- Fixed native signing QR bundle preservation; added accepted ERP sandbox payment history, preflight and worker exit safeguards.
+- Hardened evidence reader, renderer pre-publication QR check, live document scan and platform form validation.
+- Published the current SI-only implementation timeline v1.2; retired stale flow diagrams. Actual sandbox verification remains pending.
+
+### 2026-12-16 — Update 007: reference-data sync recovery
+- Accept documented decimal VAT exemption codes, preserve multiple exemption provisions under the same code and accept documented tariff spelling variants. Keep strict validation and atomic replacement.
+- Keep the documented payment_means endpoint first; try the fixed payment-means GET only after HTTP 404/405. No authentication fallback or production changes.
+- Report safe catalogue-specific HTTP/validation diagnostics without exposing response bodies, credentials or database errors. No migration. Actual sandbox re-sync pending.
+
+### 2026-12-16 — Update 007: HS product catalogue import recovery
+- Keep the documented `GET /api/v1/invoice/resources/hs-codes` path, `hscode` mapping and string code formatting. Accept identical repeated HS entries without inventing descriptions; reject conflicting entries.
+- Permit up to 8 MiB for the fixed HS GET only; enforce bounded response streaming including chunked transfers. All other response limits remain 2 MiB; existing credentials, approved origin, TLS, redirect restrictions, request body cap and sandbox gates unchanged.
+- Check database packet capacity before cache writes; report redacted storage/audit errors and distinguish an unsuccessful overview refresh from an unsuccessful import. Atomic catalogue replacement remains in place. No migration. Actual NRS and database testing pending locally.
+
+### 2026-12-16 — Sandbox IRN validation correction
+- Map the invoice-number segment of the existing IRN to `invoice_reference` for NRS IRN validation; do not send `invoice_number` to that endpoint. The full validate/sign payloads remain unchanged.
+- Add explicit one-time CLI requeue for a rejected first-stage HTTP 400, after operator reconciliation; preserve the original payload, IRN and event history. No sign retries, production transport or migration.
+
+### 2026-12-16 — NRS sandbox optional due-date confirmation
+- Accept the observed NRS HTTP 200 confirm response with an empty optional `due_date`; continue rejecting invalid nonempty dates and missing mandatory confirmation fields.
+- Add explicit one-time CLI-only `--retry-confirm` for ERP documents in `confirm_review` with original accepted signing evidence and an HTTP 200 confirmation review. Preserve signed bytes, QR, signing timestamp and audit history; never replay sign. Existing sandbox gates remain in force.
+
+### 2026-12-16 — Corrected sandbox specimen seed planning
+- Accept two distinct B2B buyers while retaining the legacy single-buyer input; assign both adjustment notes to the first B2B buyer and the first new invoice IRN.
+- Add optional `--start-sequence` for a fresh six-document range; default numbering stays unchanged. Reject incomplete buyer identities and malformed Nigerian postal codes in two-buyer mode. No existing signed record is edited or deleted, no new transport or migration.
+- Offline seed-planning tests and PHP syntax checks only; actual local database dry run, buyer approval and any subsequent sandbox submissions require operator verification.

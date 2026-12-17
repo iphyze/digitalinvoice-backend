@@ -28,10 +28,17 @@ try {
         'NRS_SECRET_HEADER' => (string) (config('NRS_SECRET_HEADER') ?? 'x-api-secret'),
     ];
     $result = nrsSyncSandboxResource($conn, (int) $actor['id'], $key, $settings, $env);
+    try {
+        $overview = firsPlatformOverview($conn);
+    } catch (Throwable $refreshError) {
+        // The transaction has already committed. Do not report a rollback.
+        jsonError('NRS ' . str_replace('_', ' ', $key) . ' was imported successfully, but the overview could not be refreshed. Reload the page before retrying.', 502);
+    }
     jsonSuccess(['message' => 'NRS sandbox resource synchronised.', 'data' => [
-        'result' => $result, 'overview' => firsPlatformOverview($conn),
+        'result' => $result, 'overview' => $overview,
     ]]);
 } catch (Throwable $error) {
+    if ($error instanceof NrsResourceSyncError) jsonError($error->getMessage(), 502);
     $status = (int) $error->getCode();
     if ($status < 400 || $status >= 500) $status = 502;
     jsonError($status === 502 ? 'NRS sandbox synchronisation failed. Existing resources were preserved.' : $error->getMessage(), $status);

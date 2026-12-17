@@ -34,48 +34,6 @@ function nrsDocumentEvidence(mysqli $conn, int $orgId, string $type, int $docume
     ];
 }
 
-/**
- * Save a sandbox-only signing result obtained by the authenticated NRS client.
- * Intentionally cannot create a production-verification record. No public route
- * exposes this helper; future sandbox orchestrator may call it only after
- * genuine NRS sign + confirm responses have been checked.
- */
-function nrsSaveSandboxDocumentEvidence(
-    mysqli $conn,
-    int $organizationId,
-    string $documentType,
-    int $documentId,
-    array $result,
-    string $operation = 'sign'
-): bool {
-    if (!in_array($documentType, ['invoice', 'credit_note', 'payment_receipt'], true)
-        || $organizationId < 1 || $documentId < 1 || !in_array($operation, ['sign', 'confirm'], true)) {
-        throw new InvalidArgumentException('Invalid sandbox evidence identity.');
-    }
-    $body = (array) ($result['data'] ?? []);
-    if (($result['status'] ?? 0) < 200 || ($result['status'] ?? 0) >= 300 || $body === []) return false;
-    require_once __DIR__ . '/nrsClient.php';
-    $evidence = nrsReadEvidence($body);
-    if ($evidence['irn'] === '' || $evidence['csid'] === '' || $evidence['qr_payload'] === '') return false;
-    $digest = hash('sha256', json_encode($body, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
-    $stmt = $conn->prepare(
-        "INSERT INTO nrs_document_evidence (organization_id, document_type, document_id, evidence_environment, verification_status, irn, csid, qr_payload, source_operation, response_sha256) "
-        . "VALUES (?, ?, ?, 'sandbox', 'pending', ?, ?, ?, ?, ?) "
-        . "ON DUPLICATE KEY UPDATE "
-        . "irn = IF(evidence_environment='sandbox', VALUES(irn), irn), "
-        . "csid = IF(evidence_environment='sandbox', VALUES(csid), csid), "
-        . "qr_payload = IF(evidence_environment='sandbox', VALUES(qr_payload), qr_payload), "
-        . "source_operation = IF(evidence_environment='sandbox', VALUES(source_operation), source_operation), "
-        . "response_sha256 = IF(evidence_environment='sandbox', VALUES(response_sha256), response_sha256), "
-        . "updated_at = NOW()"
-    );
-    $stmt->bind_param('isisssss', $organizationId, $documentType, $documentId,
-        $evidence['irn'], $evidence['csid'], $evidence['qr_payload'], $operation, $digest);
-    $stmt->execute();
-    $stmt->close();
-    return true;
-}
-
 /** Only the configured non-production workspace can display persisted sandbox evidence. */
 function nrsReadSandboxDocumentQr(mysqli $conn,int $org,string $kind,int $id): ?array
 {
