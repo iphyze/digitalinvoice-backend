@@ -67,7 +67,7 @@ function erpSiPrepare(array $input,array $profile,array $resources,string $kind)
     if (!preg_match('/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/iD',$business)||!preg_match('/^[A-Za-z0-9]{8}$/D',$service)) erpSiError('business_id','Configure the organisation’s NRS business and service IDs first.');
     try {$irn=nrsIrnFromIssuedInvoice($number,$service,$input['issue_date']);} catch(InvalidArgumentException $e){erpSiError('issue_date',$e->getMessage());}
     unset($input['invoice_number']); $ubl=['business_id'=>$business,'irn'=>$irn]+$input;
-    $schema=json_decode(file_get_contents(__DIR__.'/../schemas/nrs-ubl-v1.2.schema.json'),true,512,JSON_THROW_ON_ERROR);
+    $schema=json_decode(file_get_contents(__DIR__.'/../schemas/nrs-ubl-v1.4.schema.json'),true,512,JSON_THROW_ON_ERROR);
     erpSiShape($ubl,$schema);
     if (($kind==='credit_note'&&$ubl['invoice_type_code']!=='380')||($kind==='invoice'&&$ubl['invoice_type_code']==='380')) erpSiError('invoice_type_code','Use the correct invoice or credit-note endpoint.');
     $expectedTin=trim((string)($profile['tax_identification_number']??''));

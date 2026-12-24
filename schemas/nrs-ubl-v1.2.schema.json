@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "DigitalInvoice invoice schema v1.2 — NRS MBS v1.1",
+  "title": "DigitalInvoice invoice schema v1.4 — NRS MBS v1.1",
   "type": "object",
-  "description": "Based on NRS v1.1 invoice and line field cards. Required buyer for B2B/B2G/G2B, original billing reference for credit/debit notes, and nested checks are DigitalInvoice conditional controls. The NRS reference lists and provider validation are authoritative.",
+  "description": "Based on NRS v1.1 invoice and line field cards. Required buyer for every invoice kind, including B2C, original billing reference for credit/debit notes, and nested checks are DigitalInvoice conditional controls. The NRS reference lists and provider validation are authoritative.",
   "properties": {
     "business_id": {
       "type": "string",
@@ -1186,33 +1186,13 @@
     "document_currency_code",
     "tax_currency_code",
     "accounting_supplier_party",
+    "accounting_customer_party",
     "tax_total",
     "legal_monetary_total",
     "invoice_line"
   ],
   "additionalProperties": false,
   "allOf": [
-    {
-      "if": {
-        "properties": {
-          "invoice_kind": {
-            "enum": [
-              "B2B",
-              "B2G",
-              "G2B"
-            ]
-          }
-        },
-        "required": [
-          "invoice_kind"
-        ]
-      },
-      "then": {
-        "required": [
-          "accounting_customer_party"
-        ]
-      }
-    },
     {
       "if": {
         "properties": {
@@ -1236,71 +1216,34 @@
   ],
   "examples": [
     {
-      "business_id": "6389237e-4f6e-4371-aece-aea5d2536df3",
-      "irn": "DI20261211-A7F4C2D9-20261201",
-      "issue_date": "2026-12-01",
-      "due_date": "2026-12-31",
-      "issue_time": "09:30:00",
-      "tax_point_date": "2026-12-01",
-      "actual_delivery_date": "2026-12-01",
-      "payment_terms_note": "Payment due by the stated due date.",
-      "invoice_type_code": "381",
+      "business_id": "8ee37359-3faa-4e96-884a-8b45e9dc70f3",
+      "irn": "TIS20261216007-EE323FAA-20261216",
+      "issue_date": "2026-12-16",
       "invoice_kind": "B2B",
-      "payment_status": "PENDING",
-      "note": "Supply under agreed terms; values in Nigerian naira.",
+      "invoice_type_code": "381",
       "document_currency_code": "NGN",
       "tax_currency_code": "NGN",
-      "buyer_reference": "PROC-2026-0489",
-      "order_reference": "PO-2026-0489",
       "accounting_supplier_party": {
-        "party_name": "Aldercrest Agro-Industrial Trading Limited",
-        "tin": "76348219-0001",
-        "email": "accounts@aldercrest.example.com",
-        "telephone": "+2348025550148",
-        "business_description": "Livestock, food and specialist industrial supplies; contract cultivation",
+        "party_name": "Teecoms Integrated Solutions Limited",
+        "tin": "2522545571698",
+        "email": "iphysdynamix@gmail.com",
+        "telephone": "+2348105342439",
         "postal_address": {
-          "street_name": "24 Cedar Trade Avenue",
-          "city_name": "Aba",
-          "postal_zone": "450102",
-          "lga": "NG-AB-ANO",
-          "state": "NG-AB",
+          "street_name": "27 LAYI ST, ISOLO ROAD",
+          "city_name": "Lagos",
+          "postal_zone": "100253",
+          "state": "NG-LA",
+          "lga": "NG-LA-MUS",
           "country": "NG"
         }
       },
-      "accounting_customer_party": {
-        "party_name": "Meridian Grove Procurement Limited",
-        "tin": "83419572-0001",
-        "email": "procurement@meridiangrove.example.com",
-        "telephone": "+2348035550193",
-        "business_description": "Agricultural and equestrian supplies procurement and distribution",
-        "postal_address": {
-          "street_name": "18 Willow Commerce Road",
-          "city_name": "Aba",
-          "postal_zone": "450211",
-          "lga": "NG-AB-ASO",
-          "state": "NG-AB",
-          "country": "NG"
-        }
-      },
-      "payment_means": [
-        {
-          "payment_means_code": "30",
-          "payment_due_date": "2026-12-31"
-        }
-      ],
-      "allowance_charge": [
-        {
-          "charge_indicator": false,
-          "amount": 20000
-        }
-      ],
       "tax_total": [
         {
-          "tax_amount": 60750,
+          "tax_amount": 1500,
           "tax_subtotal": [
             {
-              "taxable_amount": 810000,
-              "tax_amount": 60750,
+              "taxable_amount": 20000,
+              "tax_amount": 1500,
               "tax_category": {
                 "id": "STANDARD_VAT",
                 "percent": 7.5
@@ -1310,146 +1253,41 @@
         }
       ],
       "legal_monetary_total": {
-        "line_extension_amount": 830000,
-        "tax_exclusive_amount": 810000,
-        "tax_inclusive_amount": 870750,
-        "payable_amount": 870750
+        "line_extension_amount": 20000,
+        "tax_exclusive_amount": 20000,
+        "tax_inclusive_amount": 21500,
+        "payable_amount": 21500
       },
       "invoice_line": [
         {
+          "isic_code": "6201",
+          "service_category": "Computer programming activities",
           "invoiced_quantity": 1,
-          "line_extension_amount": 650000,
-          "discount_amount": 0,
-          "discount_rate": 0,
-          "fee_rate": 0,
-          "fee_amount": 0,
+          "line_extension_amount": 20000,
           "item": {
-            "name": "Recreational riding horse",
-            "description": "Adult trained riding horse, not for food or breeding",
-            "sellers_item_identification": "HORSE"
+            "name": "DigitalInvoice subscription",
+            "description": "DigitalInvoice subscription"
           },
           "price": {
-            "price_amount": 650000,
+            "price_amount": 20000,
             "base_quantity": 1,
-            "price_unit": "EA"
-          },
-          "hsn_code": "0101.29",
-          "product_category": "Horses; live, other than pure-bred breeding animals"
-        },
-        {
-          "invoiced_quantity": 1,
-          "line_extension_amount": 180000,
-          "discount_amount": 0,
-          "discount_rate": 0,
-          "fee_rate": 0,
-          "fee_amount": 0,
-          "item": {
-            "name": "Rice cultivation service",
-            "description": "Contract crop cultivation per agreed work package",
-            "sellers_item_identification": "RICE-SVC"
-          },
-          "price": {
-            "price_amount": 180000,
-            "base_quantity": 1,
-            "price_unit": "EA"
-          },
-          "isic_code": "0112",
-          "service_category": "Growing of rice"
+            "price_unit": "E48"
+          }
         }
       ],
-      "payee_party": {
-        "party_name": "Aldercrest Agro-Industrial Trading Limited",
-        "tin": "76348219-0001",
-        "email": "accounts@aldercrest.example.com",
-        "telephone": "+2348025550148",
-        "business_description": "Livestock, food and specialist industrial supplies; contract cultivation",
+      "accounting_customer_party": {
+        "party_name": "Fouani Nigeria Limited",
+        "tin": "00296059-001",
+        "email": "service@fouani.com",
         "postal_address": {
-          "street_name": "24 Cedar Trade Avenue",
-          "city_name": "Aba",
-          "postal_zone": "450102",
-          "lga": "NG-AB-ANO",
-          "state": "NG-AB",
+          "street_name": "11/13 Warehouse Road",
+          "city_name": "Lagos",
+          "postal_zone": "101254",
+          "state": "NG-LA",
+          "lga": "NG-LA-APA",
           "country": "NG"
         }
-      },
-      "bill_party": {
-        "party_name": "Meridian Grove Procurement Limited",
-        "tin": "83419572-0001",
-        "email": "procurement@meridiangrove.example.com",
-        "telephone": "+2348035550193",
-        "business_description": "Agricultural and equestrian supplies procurement and distribution",
-        "postal_address": {
-          "street_name": "18 Willow Commerce Road",
-          "city_name": "Aba",
-          "postal_zone": "450211",
-          "lga": "NG-AB-ASO",
-          "state": "NG-AB",
-          "country": "NG"
-        }
-      },
-      "ship_party": {
-        "party_name": "Meridian Grove Procurement Limited",
-        "tin": "83419572-0001",
-        "email": "procurement@meridiangrove.example.com",
-        "telephone": "+2348035550193",
-        "business_description": "Agricultural and equestrian supplies procurement and distribution",
-        "postal_address": {
-          "street_name": "18 Willow Commerce Road",
-          "city_name": "Aba",
-          "postal_zone": "450211",
-          "lga": "NG-AB-ASO",
-          "state": "NG-AB",
-          "country": "NG"
-        }
-      },
-      "tax_representative_party": {
-        "party_name": "Northfern Trading and Advisory Limited",
-        "tin": "RN-847789",
-        "email": "accounts@northfern.example.com",
-        "telephone": "+2348075550162",
-        "business_description": "Agricultural procurement and commercial advisory",
-        "postal_address": {
-          "street_name": "31 Northfern Lane",
-          "city_name": "Aba",
-          "postal_zone": "450102",
-          "lga": "NG-AB-ANO",
-          "state": "NG-AB",
-          "country": "NG"
-        }
-      },
-      "accounting_cost": "CC-AGRI-001",
-      "invoice_delivery_period": {
-        "start_date": "2026-11-28",
-        "end_date": "2026-12-01"
-      },
-      "dispatch_document_reference": {
-        "irn": "DI20261101-A7F4C2D9-20261101",
-        "issue_date": "2026-11-01"
-      },
-      "receipt_document_reference": {
-        "irn": "DI20261101-A7F4C2D9-20261101",
-        "issue_date": "2026-11-01"
-      },
-      "originator_document_reference": {
-        "irn": "DI20261101-A7F4C2D9-20261101",
-        "issue_date": "2026-11-01"
-      },
-      "contract_document_reference": {
-        "irn": "DI20261101-A7F4C2D9-20261101",
-        "issue_date": "2026-11-01"
-      },
-      "additional_document_reference": [
-        {
-          "irn": "DI20261101-A7F4C2D9-20261101",
-          "issue_date": "2026-11-01"
-        }
-      ],
-      "billing_reference": [
-        {
-          "irn": "DI20261101-A7F4C2D9-20261101",
-          "issue_date": "2026-11-01"
-        }
-      ]
+      }
     }
   ]
 }

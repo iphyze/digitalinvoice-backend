@@ -84,11 +84,11 @@ function firsComplianceOptionCatalogue(): array
     return [
         'transaction_types' => [
             ['value' => 'b2b', 'label' => 'B2B - Tax invoice', 'description' => 'Business-to-business invoices should carry complete supplier and buyer details including buyer TIN where available.'],
-            ['value' => 'b2c', 'label' => 'B2C - Simplified tax invoice', 'description' => 'Business-to-consumer invoices can use simplified buyer details while still carrying compliant line, tax and total values.'],
+            ['value' => 'b2c', 'label' => 'B2C - Simplified tax invoice', 'description' => 'Business-to-consumer invoices require complete buyer details, compliant line, tax and total values.'],
         ],
         'document_types' => [
             ['value' => 'tax_invoice', 'label' => 'Tax invoice', 'description' => 'Detailed invoice format for B2B transactions with full buyer/seller compliance data.'],
-            ['value' => 'simplified_tax_invoice', 'label' => 'Simplified tax invoice', 'description' => 'Simplified invoice format for B2C transactions and lighter consumer validation.'],
+            ['value' => 'simplified_tax_invoice', 'label' => 'Simplified tax invoice', 'description' => 'Simplified invoice format for B2C transactions; customer party remains mandatory.'],
         ],
         'invoice_types' => [
             ['value' => 'commercial_invoice', 'label' => 'Commercial invoice'],

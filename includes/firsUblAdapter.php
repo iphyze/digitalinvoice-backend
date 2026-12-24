@@ -232,8 +232,6 @@ function firsUblPayload(array $local, array $context = []): array
         if (isset($local[$field])) $result[$field] = $local[$field];
     }
     if (!$credit && isset($local['billing_reference'])) $result['billing_reference'] = $local['billing_reference'];
-    // For simplified invoices a buyer is optional only if no buyer object is supplied.
-    if ($kind === 'B2C' && empty($local['buyer'])) unset($result['accounting_customer_party']);
     return firsUblPrune($result);
 }
 
@@ -261,7 +259,7 @@ function firsUblValidate(array $ubl, array $local = []): array
         }
     };
     $noNull($ubl);
-    $required($ubl, ['business_id','irn','issue_date','invoice_type_code','invoice_kind','document_currency_code','tax_currency_code','accounting_supplier_party','tax_total','legal_monetary_total','invoice_line'], '', 'invoice and organisation NRS settings');
+    $required($ubl, ['business_id','irn','issue_date','invoice_type_code','invoice_kind','document_currency_code','tax_currency_code','accounting_supplier_party','accounting_customer_party','tax_total','legal_monetary_total','invoice_line'], '', 'invoice and organisation NRS settings');
     if (!empty($ubl['business_id']) && !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iD', (string) $ubl['business_id'])) $add('business_id', 'Configure the NRS-issued Business ID in organisation compliance settings.', 'format');
     if (!empty($ubl['irn']) && (!preg_match('/^[A-Za-z0-9]{1,60}-[A-Za-z0-9]{8}-[0-9]{8}$/D', (string) $ubl['irn']) || substr((string) $ubl['irn'], -8) !== str_replace('-', '', (string) ($ubl['issue_date'] ?? '')))) $add('irn', 'Use the issued invoice number, NRS service ID and matching issue date.', 'format');
     $checkDate = static function (mixed $value, string $field) use ($add): void {
@@ -276,7 +274,6 @@ function firsUblValidate(array $ubl, array $local = []): array
     foreach (['document_currency_code','tax_currency_code'] as $field) if (!preg_match('/^[A-Z]{3}$/D', (string) ($ubl[$field] ?? ''))) $add($field, 'Select a three-letter currency code.', 'format');
     foreach (['accounting_supplier_party','accounting_customer_party','payee_party','bill_party','ship_party','tax_representative_party'] as $key) {
         $screen = $key === 'accounting_supplier_party' ? 'Organisation settings → NRS/compliance and business profile' : 'Customers → NRS/compliance (original invoice snapshot)';
-        if ($key === 'accounting_customer_party' && !isset($ubl[$key]) && ($ubl['invoice_kind'] ?? '') === 'B2C') continue;
         if (!in_array($key, ['accounting_supplier_party','accounting_customer_party'], true) && !isset($ubl[$key])) continue;
         $party = $ubl[$key] ?? [];
         if (!is_array($party)) { $add($key, 'Party must be an object.', 'type'); continue; }

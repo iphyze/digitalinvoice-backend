@@ -167,3 +167,8 @@ Two independent causes, both reproduced against the real code and fixed:
 - Accept two distinct B2B buyers while retaining the legacy single-buyer input; assign both adjustment notes to the first B2B buyer and the first new invoice IRN.
 - Add optional `--start-sequence` for a fresh six-document range; default numbering stays unchanged. Reject incomplete buyer identities and malformed Nigerian postal codes in two-buyer mode. No existing signed record is edited or deleted, no new transport or migration.
 - Offline seed-planning tests and PHP syntax checks only; actual local database dry run, buyer approval and any subsequent sandbox submissions require operator verification.
+
+
+## 2026-12-23 — DigitalInvoice Update 009
+
+- Require customer party for every invoice kind in UBL adapter and ERP SI v1.4 schema; reject missing mandatory fields with 422, strengthen B2C readiness checks, preserve historic signed bytes and database. No migration.

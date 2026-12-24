@@ -62,23 +62,22 @@ function firsPayloadChecks(array $payload): array
     } else {
         $addCheck('buyer_name', 'Buyer name', 'passed', 'Buyer/customer name is available.');
     }
-    if ($transactionType === 'b2b' && trim((string) ($payload['buyer']['tin'] ?? '')) === '') {
-        $errors[] = 'Buyer TIN is required for B2B tax invoices.';
-        $addCheck('buyer_tin', 'Buyer TIN', 'blocked', 'Add the buyer/customer TIN before preparing a B2B tax invoice.');
-    } elseif (trim((string) ($payload['buyer']['tin'] ?? '')) === '') {
-        $warnings[] = 'Buyer TIN is missing. This is usually acceptable for B2C simplified invoices.';
-        $addCheck('buyer_tin', 'Buyer TIN', 'warning', 'Buyer TIN is missing, but B2C simplified invoices may not require it.');
+    if (trim((string) ($payload['buyer']['tin'] ?? '')) === '') {
+        $errors[] = 'Buyer TIN is required for all invoices.';
+        $addCheck('buyer_tin', 'Buyer TIN', 'blocked', 'Add the buyer/customer TIN before preparing an invoice.');
     } else {
         $addCheck('buyer_tin', 'Buyer TIN', 'passed', 'Buyer TIN is available.');
     }
-    if ($transactionType === 'b2b' && trim((string) ($payload['buyer']['address'] ?? '')) === '') {
-        $errors[] = 'Buyer address is required for B2B tax invoices.';
-        $addCheck('buyer_address', 'Buyer address', 'blocked', 'Add the buyer/customer billing address before preparing a B2B tax invoice.');
-    } elseif (trim((string) ($payload['buyer']['address'] ?? '')) === '') {
-        $warnings[] = 'Buyer address is missing. B2C simplified invoices may still be acceptable.';
-        $addCheck('buyer_address', 'Buyer address', 'warning', 'Buyer address is missing.');
+    if (trim((string) ($payload['buyer']['address'] ?? '')) === '') {
+        $errors[] = 'Buyer address is required for all invoices.';
+        $addCheck('buyer_address', 'Buyer address', 'blocked', 'Add the buyer/customer billing address before preparing an invoice.');
     } else {
         $addCheck('buyer_address', 'Buyer address', 'passed', 'Buyer address is available.');
+    }
+
+    if ($transactionType === 'b2c' && !filter_var($payload['buyer']['email'] ?? '', FILTER_VALIDATE_EMAIL)) {
+        $errors[] = 'Buyer email is required for B2C invoices.';
+        $addCheck('buyer_email', 'Buyer email', 'blocked', 'Add a valid buyer email address.');
     }
 
     // This is a local data-integrity warning, not a claim that each field is
@@ -91,7 +90,11 @@ function firsPayloadChecks(array $payload): array
             $missingBuyerLocation[] = $label;
         }
     }
-    if ($missingBuyerLocation !== []) {
+    if ($transactionType === 'b2c' && trim((string) ($buyerPostal['country'] ?? '')) === '') $missingBuyerLocation[] = 'country';
+    if ($missingBuyerLocation !== [] && $transactionType === 'b2c') {
+        $errors[] = 'Buyer NRS address snapshot is incomplete (' . implode(', ', $missingBuyerLocation) . ').';
+        $addCheck('buyer_nrs_address_snapshot', 'Buyer NRS address snapshot', 'blocked', 'Complete the original invoice-time buyer address.');
+    } elseif ($missingBuyerLocation !== []) {
         $warnings[] = 'Buyer NRS address snapshot is incomplete (' . implode(', ', $missingBuyerLocation) . '). Verify original invoice-time details before future submission; current customer details must not be substituted.';
         $addCheck('buyer_nrs_address_snapshot', 'Buyer NRS address snapshot', 'warning', 'Review the buyer address on the original record before any future live submission.');
     } else {
